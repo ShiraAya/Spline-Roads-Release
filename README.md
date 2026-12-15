@@ -1,4 +1,4 @@
-# Spline Roads 2.2
+# Spline Roads 3.0
 
 Spline Roads 是 Minecraft 的道路建造模组，提供样条道路、路口、匝道、立交、桥隧、标志与信号灯，以及可选的 MTR 铁路路基联动。
 
