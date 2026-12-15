@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "facing=west,part=0": {"model":"splineroads:block/parking_stop_centre","y":0},
+    "facing=north,part=0": {"model":"splineroads:block/parking_stop_centre","y":90},
+    "facing=east,part=0": {"model":"splineroads:block/parking_stop_centre","y":180},
+    "facing=south,part=0": {"model":"splineroads:block/parking_stop_centre","y":270},
+    "facing=west,part=1": {"model":"splineroads:block/parking_stop_cap","y":0},
+    "facing=north,part=1": {"model":"splineroads:block/parking_stop_cap","y":90},
+    "facing=east,part=1": {"model":"splineroads:block/parking_stop_cap","y":180},
+    "facing=south,part=1": {"model":"splineroads:block/parking_stop_cap","y":270},
+    "facing=west,part=2": {"model":"splineroads:block/parking_stop_half","y":0},
+    "facing=north,part=2": {"model":"splineroads:block/parking_stop_half","y":90},
+    "facing=east,part=2": {"model":"splineroads:block/parking_stop_half","y":180},
+    "facing=south,part=2": {"model":"splineroads:block/parking_stop_half","y":270}
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "parent":"splineroads:block/parking_base",
+  "elements":[
+    {"from":[0,0,0],"to":[16,16,1.25],"faces":{"up":{"texture":"#paint","uv":[0,0,16,16],"cullface":"up"}}},
+    {"from":[14.75,0,1.25],"to":[16,16,16],"faces":{"up":{"texture":"#paint","uv":[0,0,16,16],"cullface":"up"}}},
+    {"from":[0,0,1.25],"to":[14.75,16,16],"faces":{"up":{"texture":"#all","cullface":"up"}}}
+  ]
+}

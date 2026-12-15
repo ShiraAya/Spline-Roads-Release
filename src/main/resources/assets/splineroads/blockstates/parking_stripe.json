@@ -1,0 +1,13 @@
+{
+  "multipart": [
+    {"apply": {"model":"splineroads:block/parking_base"}},
+    {"when":{"corner":"false","facing":"north"}, "apply":{"model":"splineroads:block/parking_line"}},
+    {"when":{"corner":"false","facing":"east"},  "apply":{"model":"splineroads:block/parking_line","y":90}},
+    {"when":{"corner":"false","facing":"south"}, "apply":{"model":"splineroads:block/parking_line","y":180}},
+    {"when":{"corner":"false","facing":"west"},  "apply":{"model":"splineroads:block/parking_line","y":270}},
+    {"when":{"corner":"true","facing":"north"}, "apply":{"model":"splineroads:block/parking_corner"}},
+    {"when":{"corner":"true","facing":"east"},  "apply":{"model":"splineroads:block/parking_corner","y":90}},
+    {"when":{"corner":"true","facing":"south"}, "apply":{"model":"splineroads:block/parking_corner","y":180}},
+    {"when":{"corner":"true","facing":"west"},  "apply":{"model":"splineroads:block/parking_corner","y":270}}
+  ]
+}

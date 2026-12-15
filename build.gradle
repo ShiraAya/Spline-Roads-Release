@@ -1,276 +1,321 @@
 plugins {
     id 'java'
-    id 'idea'
     id 'net.minecraftforge.gradle' version '6.0.54'
 }
 
 group = 'com.sora.splineroads'
-version = '2.2'
+version = '3.0.0'
 base { archivesName = 'splineroads' }
-
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
-
 sourceSets {
     gameTest {
-        java.setSrcDirs(['src/gametest/java'])
+        if (project.hasProperty('testCreateJar')) java.setIncludes(['**/CreateCurveFixture.java','**/CreateRailWorldTests.java','**/VisualFeedbackScene.java'])
+        if (project.hasProperty('mtrRegression')) java.setIncludes(project.hasProperty('railSmoke') ? [
+            '**/RailEditorSmoke.java','**/RailCrossingFeedbackTests.java','**/WideRailCrossingWorldTests.java',
+            '**/StationSignalTests.java','**/JunctionWorldTests.java','**/FourthRoundTests.java','**/VisualFeedbackScene.java'
+        ] : ['**/MtrWorldTests.java'])
+        if (project.hasProperty('slowPolicyWorld')) java.setIncludes(['**/UltraPolicyTests.java','**/DiamondFeedbackFixture.java'])
+        if (project.hasProperty('slowInterchangeWorld')) java.setIncludes(['**/WideSignalFixture.java','**/SlowLandingWorldTests.java','**/InterchangeSubmissionWorldTests.java','**/DiamondFeedbackFixture.java'])
+        if (project.hasProperty('ultraWorld')) java.setIncludes(['**/UltraPierTests.java','**/UltraRecoveryTests.java','**/InterchangeSubmissionWorldTests.java','**/UltraConstructionTests.java','**/UltraPolicyTests.java','**/UltraTurnAccessTests.java','**/DiamondFeedbackFixture.java'])
+        if (project.hasProperty('ultraClient')) java.setIncludes([
+            '**/CreateCurveFixture.java','**/WideSignalFixture.java','**/UltraClient.java','**/UltraFixture.java','**/UltraObserver.java','**/UltraReturnProbe.java','**/DiamondFeedbackFixture.java'
+        ])
+        if (project.findProperty('ultraClient') == 'policy') java.setIncludes([
+            '**/CreateCurveFixture.java','**/WideSignalFixture.java','**/UltraClient.java','**/UltraFixture.java','**/UltraObserver.java','**/UltraReturnProbe.java',
+            '**/UltraPolicyTests.java','**/UltraPolicyClient.java','**/DiamondFeedbackFixture.java'
+        ])
+        if (project.findProperty('ultraClient') == 'navi') java.setIncludes([
+            '**/UltraNavi*.java','**/UltraTurnAccessTests.java','**/DiamondFeedbackFixture.java'
+        ])
+        if (project.findProperty('ultraClient') == 'endpoint') java.setIncludes(['**/UltraEndpoint*.java','**/DiamondFeedbackFixture.java'])
         compileClasspath += main.output + main.compileClasspath
-        runtimeClasspath = output + main.output + main.runtimeClasspath
+        runtimeClasspath += main.output + main.runtimeClasspath
+        if (project.hasProperty('testMtr') || project.hasProperty('testMtrJar')) java.srcDir 'src/railTest/java'
+        if (project.hasProperty('testVetturaJar')) java.srcDir 'src/vehicleTest/java'
+        if (project.hasProperty('customFacilityServer') || project.hasProperty('customFacilitySmoke')) java.setIncludes([
+            '**/CustomFacilityServerTests.java','**/CustomFacilityChecks.java','**/CustomFacilityClient.java','**/CustomFacilityLegacyScene.java','**/LargeFacilityClient.java','**/LargeFacilityChecks.java','**/FacilityBuildingWalk.java','**/BuildingWalkClient.java'
+        ])
+        if (project.hasProperty('fix16World')) java.setIncludes([
+            '**/Fix16RampWorldTests.java', '**/Fix15RampEditingWorldTests.java',
+            '**/RampModesWorldTests.java', '**/RampCrossingWorldTests.java', '**/RoadSurfaceSupport.java'
+        ])
+        if (project.hasProperty('performanceClient')) java.setIncludes([
+            '**/PerformanceClientSmoke.java', '**/PerformanceWorldFixture.java',
+            '**/Fix17InvalidationWorldTests.java'
+        ])
+        if (project.hasProperty('clientMeshLightSmoke')) java.setIncludes(['**/RoadLightPacketSmoke.java'])
+        if (project.hasProperty('freeRampWorld')) java.setIncludes(['**/FreeRampWorldTests.java', '**/FreeformFeedbackWorldTests.java', '**/FreeformStructureWorldTests.java', '**/MountainTerrainWorldTests.java', '**/RoadsideDetailsWorldTests.java', '**/TrafficDirectionWorldTests.java', '**/BakedPreparationWorldTests.java', '**/BakedDerivedWorldTests.java', '**/ConstructionRollbackWorldTests.java', '**/EditorCameraTerrainWorldTests.java', '**/NativeAccessPierWorldTests.java', '**/BridgeWorldTests.java', '**/JunctionWorldTests.java', '**/FourthRoundTests.java', '**/NativeDrawingPierWorldTests.java', '**/NativeDrawingPierFixture.java', '**/EndpointFeedbackWorldTests.java', '**/EndpointFeedbackFixture.java', '**/DiamondWorldTests.java', '**/DiamondFeedbackFixture.java', '**/SlowInterchangeFixture.java', '**/TollContinuityWorldTests.java', '**/TollParallelFixture.java', '**/RoadSurfaceSupport.java'])
+        if (project.hasProperty('freeform10Pipeline')) java.setIncludes(['**/Freeform10PipelineWorldTests.java'])
+        if (project.hasProperty('endpointWorld')) java.setIncludes(['**/EndpointFeedbackWorldTests.java', '**/EndpointFeedbackFixture.java'])
+        if (project.hasProperty('freeRampTiming')) java.setIncludes(['**/FreeRampValidationTimingTests.java'])
+        if (project.hasProperty('freeRampClient')) java.setIncludes(['**/NativeTerrainReadiness.java', '**/FreeRampClientSmoke.java', '**/Freeform10ClientChecks.java', '**/Freeform10ClientFixture.java', '**/FreeRampClientFixture.java', '**/RoadsideClientFixture.java', '**/EditorFeedbackClientChecks.java', '**/EditorFeedbackFixture.java', '**/TollParallelClientChecks.java', '**/TollParallelFixture.java', '**/GantryFeedbackClientChecks.java', '**/GantryFeedbackFixture.java', '**/DrawingPierClientChecks.java', '**/NativeDrawingPierFixture.java', '**/EndpointClientChecks.java', '**/EndpointFeedbackFixture.java', '**/SlowInterchangeClientChecks.java', '**/SlowInterchangeFixture.java', '**/DiamondClientChecks.java', '**/DiamondFeedbackFixture.java'])
+        if (project.hasProperty('parkingSmoke')) java.setIncludes(['**/ParkingSmoke.java','**/ParkingChecks.java','**/NativeDrawingPierFixture.java'])
+        if (project.hasProperty('mouthReview')) java.setIncludes(['**/MouthReview*.java','**/DiamondFeedbackFixture.java','**/EndpointFeedbackFixture.java','**/SlowInterchangeFixture.java'])
+        if (project.hasProperty('exitSignClient')) java.setIncludes(['**/ExitSignClientSmoke.java', '**/RoadsideClientFixture.java'])
     }
-    validation {
-        java.setSrcDirs(['src/validation/java'])
-        compileClasspath += main.output + main.compileClasspath
-        runtimeClasspath += output + compileClasspath + main.runtimeClasspath
-    }
-}
-tasks.register('validateFix1', JavaExec) {
-    dependsOn validationClasses
-    classpath = sourceSets.validation.runtimeClasspath
-    mainClass = 'com.sora.splineroads.world.Feedback212Core'
-    args project.findProperty('feedbackWorld') ?: 'F:/SR-feedback-2.1.2-fix1/world/data/splineroads.dat'
-    jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
-}
-tasks.register('validateFix2', JavaExec) {
-    dependsOn validationClasses
-    classpath = sourceSets.validation.runtimeClasspath
-    mainClass = 'com.sora.splineroads.world.FeedbackFix2Core'
-    args project.findProperty('feedbackWorld') ?: 'F:/SR-feedback-2.1.2-fix2/world/data/splineroads.dat'
-    jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
-}
-tasks.register('inspectFix2', JavaExec) {
-    dependsOn validationClasses
-    classpath = sourceSets.validation.runtimeClasspath
-    mainClass = 'com.sora.splineroads.world.FeedbackFix2Inspect'
-    args project.findProperty('feedbackWorld') ?: 'F:/SR-feedback-2.1.2-fix2/world/data/splineroads.dat'
-    if (project.hasProperty('feedbackRailCompare')) args project.property('feedbackRailCompare')
-    jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
-}
-tasks.register('inspectFix4', JavaExec) {
-    dependsOn validationClasses
-    classpath = sourceSets.validation.runtimeClasspath
-    mainClass = 'com.sora.splineroads.world.FeedbackFix4Inspect'
-    args project.findProperty('feedbackWorld') ?: 'F:/SR-feedback-2.1.2-fix4/world/data/splineroads.dat'
-    jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
-}
-tasks.register('validateFix4', JavaExec) {
-    dependsOn validationClasses
-    classpath = sourceSets.validation.runtimeClasspath
-    mainClass = 'com.sora.splineroads.world.FeedbackFix4Core'
-    args project.findProperty('feedbackWorld') ?: 'F:/SR-feedback-2.1.2-fix4/world/data/splineroads.dat'
-    jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
-}
-tasks.register('validateFix4Saved', JavaExec) {
-    dependsOn validationClasses
-    classpath = sourceSets.validation.runtimeClasspath
-    mainClass = 'com.sora.splineroads.world.FeedbackFix4Saved'
-    args project.findProperty('feedbackWorld') ?: 'F:/SR-feedback-2.1.2-fix4/world/data/splineroads.dat'
-    jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
-}
-
-tasks.register('inspectFix7', JavaExec) {
-    dependsOn validationClasses
-    classpath = sourceSets.validation.runtimeClasspath
-    mainClass = 'com.sora.splineroads.world.FeedbackFix7Inspect'
-    args 'F:/SR-feedback-2.1.2-fix7/feedback-original.dat'
-    jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
-}
-tasks.register('validateFix7Planning', JavaExec) {
-    dependsOn validationClasses
-    classpath = sourceSets.validation.runtimeClasspath
-    mainClass = 'com.sora.splineroads.world.FeedbackFix7Planning'
-    args 'F:/SR-feedback-2.1.2-fix7/feedback-original.dat'
-    jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4', '-Dsr.fitDebug=true'
-    if (project.hasProperty('feedbackAbove')) systemProperty 'sr.testAbove', 'true'
-    if (project.hasProperty('feedbackLeft')) systemProperty 'sr.testLeft', 'true'
-}
-tasks.register('validateFix7Map', JavaExec) {
-    dependsOn validationClasses
-    classpath = sourceSets.validation.runtimeClasspath
-    mainClass = 'com.sora.splineroads.core.FeedbackFix7Map'
-    jvmArgs '-Xmx2G', '-XX:ActiveProcessorCount=4'
-}
-tasks.register('measureFix6', JavaExec) {
-    dependsOn validationClasses
-    classpath = sourceSets.validation.runtimeClasspath
-    mainClass = 'com.sora.splineroads.world.FeedbackFix6Memory'
-    args 'F:/SR-feedback-2.1.2-fix6/feedback-original.dat'
-    args 'F:/SR-feedback-2.1.2-fix6/' + (project.findProperty('feedbackStage') ?: 'after') + '-histogram.txt'
-    jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
-}
-tasks.register('validateFix6Memory', JavaExec) {
-    dependsOn validationClasses
-    classpath = sourceSets.validation.runtimeClasspath
-    mainClass = 'com.sora.splineroads.world.FeedbackFix6MemoryChecks'
-    args 'F:/SR-feedback-2.1.2-fix6/feedback-original.dat'
-    jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
-}
-tasks.register('validateFix6Saved', JavaExec) {
-    dependsOn validationClasses
-    classpath = sourceSets.validation.runtimeClasspath
-    mainClass = 'com.sora.splineroads.core.FeedbackFix6Saved'
-    args 'F:/SR-feedback-2.1.2-fix6-client/saves/fix6-regression/data/splineroads.dat'
-    jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
-}
-
-tasks.register('validateFix6', JavaExec) {
-    dependsOn validationClasses
-    classpath = sourceSets.validation.runtimeClasspath
-    mainClass = 'com.sora.splineroads.core.FeedbackFix6Core'
-    args project.findProperty('feedbackWorld') ?: 'F:/SR-feedback-2.1.2-fix6/feedback-original.dat'
-    args project.findProperty('feedbackStage') ?: 'after'
-    jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
-}
-tasks.register('validateFix5', JavaExec) {
-    dependsOn validationClasses
-    classpath = sourceSets.validation.runtimeClasspath
-    mainClass = 'com.sora.splineroads.core.FeedbackFix5Core'
-    args project.findProperty('feedbackWorld') ?: 'F:/SR-feedback-2.1.2-fix5/feedback-original.dat'
-    args project.findProperty('feedbackStage') ?: 'after'
-    jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
-}
-tasks.register('validateFix5Saved', JavaExec) {
-    dependsOn validationClasses
-    classpath = sourceSets.validation.runtimeClasspath
-    mainClass = 'com.sora.splineroads.core.FeedbackFix5Saved'
-    args project.findProperty('feedbackWorld') ?: 'F:/SR-feedback-2.1.2-fix5/world/data/splineroads.dat'
-    jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
 }
 
 minecraft {
+    accessTransformer = file('src/main/resources/META-INF/accesstransformer.cfg')
     mappings channel: 'official', version: '1.20.1'
-    copyIdeResources = true
     runs {
         configureEach {
-            workingDirectory project.file(project.findProperty('roadRunDir') ?: 'run')
-            property 'forge.logging.console.level', 'info'
-            if (project.hasProperty('roadMtr') || project.hasProperty('roadEmbeddiumDir') || project.hasProperty('roadOculusDir') || project.hasProperty('roadXaeroDir')) {
+            workingDirectory project.file('run/' + name)
+            mods { splineroads { source sourceSets.main } }
+            if (project.hasProperty('testCreateJar') || project.hasProperty('testMtr') || project.hasProperty('testMtrJar') || project.hasProperty('firstPersonTestRepo') || project.hasProperty('testVetturaJar')) {
                 property 'mixin.env.remapRefMap', 'true'
                 property 'mixin.env.refMapRemappingFile', project.layout.buildDirectory.file('createSrgToMcp/output.srg').get().asFile.absolutePath
             }
-            mods { splineroads { source sourceSets.main } }
         }
         client {
-            if (project.hasProperty('feedbackFix7Client')) {
+            if (project.hasProperty('ultraClient')) {
+                workingDirectory project.file(project.findProperty('ultraDir') ?: 'run/ultra')
+                property 'sr.ultraClient', project.property('ultraClient').toString()
+                property 'sr.ultraHistory', project.hasProperty('ultraHistory').toString()
+                property 'sr.interchangeTiming', 'true'
                 mods { splineroads { source sourceSets.gameTest } }
-                property 'road.feedbackFix7Client', 'true'
-                if (project.hasProperty('feedbackFix7MapsOnly')) property 'road.feedbackFix7MapsOnly', 'true'
-                property 'road.xaeroMetrics', 'true'
-                jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
+                def captions = project.findProperty('ultraClient') == 'captions'
+                args '--username', 'SRUltra', '--width', captions ? '1280' : '960', '--height', captions ? '800' : '540'
             }
-            if (project.hasProperty('feedbackFix6Client')) {
+            if (project.hasProperty('mouthReview')) {
+                workingDirectory project.file(project.findProperty('mouthReviewDir') ?: 'run/mouthReview')
+                property 'sr.mouthReview', project.property('mouthReview').toString()
                 mods { splineroads { source sourceSets.gameTest } }
-                property 'road.feedbackFix6Client', 'true'
-                if (project.hasProperty('feedbackFix6Shots')) property 'road.feedbackFix6Shots', 'true'
-                jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
+                args '--width','1280','--height','800'
             }
-            if (project.hasProperty('feedbackFix5Client')) {
+            if (project.hasProperty('customFacilitySmoke')) {
+                workingDirectory project.file(project.findProperty('facilityTestDir') ?: 'run/customFacility')
+                property 'sr.customFacilitySmoke', project.property('customFacilitySmoke').toString()
+                property 'sr.facilityFixtures', project.file('src/gameTest/fixtures/facilities').absolutePath
                 mods { splineroads { source sourceSets.gameTest } }
-                property 'road.feedbackFix5Client', 'true'
-                if (project.hasProperty('feedbackFix5Shots')) property 'road.feedbackFix5Shots', 'true'
-                jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
+                args '--width','1100','--height','680'
             }
-            if (project.hasProperty('feedbackFix4Client')) {
+            if (project.hasProperty('exitSignClient')) {
+                workingDirectory project.file('run/exitSignClient')
+                property 'sr.exitSignClient', 'true'
                 mods { splineroads { source sourceSets.gameTest } }
-                property 'road.feedbackFix4Client', 'true'
-                jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
+                args '--width', '1440', '--height', '900'
             }
-            if (project.hasProperty('feedbackFix3Client')) {
+            if (project.hasProperty('freeRampClient')) {
+                workingDirectory project.file('run/freeRampClient')
+                if (project.hasProperty('slowControl')) property 'sr.slowControl', 'true'
+                property 'sr.freeRampClient', 'true'
+                if (project.hasProperty('feedbackClientStage')) property 'sr.feedbackClientStage', project.property('feedbackClientStage').toString()
                 mods { splineroads { source sourceSets.gameTest } }
-                property 'road.feedbackFix3Client', 'true'
-                jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
+                args '--width', '1440', '--height', '900'
             }
-            if (project.hasProperty('feedbackFix2Client')) {
+            if (project.hasProperty('performanceClient')) {
+                workingDirectory project.file('run/performanceClient')
+                property 'sr.performanceClient', 'true'
+                property 'sr.performanceScenario', project.findProperty('performanceScenario') ?: 'movement'
+                property 'sr.performancePieces', project.findProperty('performancePieces') ?: '40'
+                if (project.hasProperty('performanceExistingWorld')) property 'sr.performanceExistingWorld', project.property('performanceExistingWorld').toString()
+                property 'sr.performanceDiagnostics', project.hasProperty('performanceDiagnostics').toString()
+                property 'sr.performanceOutput', project.findProperty('performanceOutput') ?: project.file('build/performance-client').absolutePath
+                property 'sr.performanceWorldChecks', 'true'
                 mods { splineroads { source sourceSets.gameTest } }
-                property 'road.feedbackFix2Client', 'true'
-                if (project.hasProperty('feedbackFix2Rail')) property 'road.feedbackFix2Rail', 'true'
-                if (project.hasProperty('feedbackFix2RailUpdated')) property 'road.feedbackFix2RailUpdated', 'true'
-                jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
+                args '--width', '960', '--height', '540'
             }
-            if (project.hasProperty('feedback212Client')) {
+            if(project.hasProperty('shaderQA')) {
+                workingDirectory project.file('run/feedback4Shader')
+                property 'sr.feedback4Shader','true'
+                property 'mixin.env.remapRefMap','true'
+                property 'mixin.env.refMapRemappingFile',project.layout.buildDirectory.file('createSrgToMcp/output.srg').get().asFile.absolutePath
+            }
+            if (project.hasProperty('streetDecorSmoke')) {
+                workingDirectory project.file('run/streetDecorReview')
+                property 'sr.streetDecorSmoke','true'
                 mods { splineroads { source sourceSets.gameTest } }
-                property 'road.feedback212Client', 'true'
-                if (project.hasProperty('feedback212CutVisual')) property 'road.feedback212CutVisual', 'true'
-                jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
+                args '--width','1280','--height','720'
+            }
+            if (project.hasProperty('sidewalkMaterialSmoke')) {
+                workingDirectory project.file(project.hasProperty('shaderQA') ? 'run/sidewalkMaterialShader' : 'run/sidewalkMaterialVanilla')
+                property 'sr.sidewalkMaterialSmoke', 'true'
+                mods { splineroads { source sourceSets.gameTest } }
+                args '--width','1200','--height','700'
+            }
+            if (project.hasProperty('signalNightSmoke')) {
+                workingDirectory project.file(project.hasProperty('shaderQA') ? 'run/signalNightShader' : 'run/signalNightReview')
+                property 'sr.signalNightSmoke','true'
+                mods { splineroads { source sourceSets.gameTest } }
+                args '--width','1100','--height','680'
+            }
+            if (project.hasProperty('gantrySidewalkSmoke')) {
+                workingDirectory project.file('run/gantrySidewalkReview')
+                property 'sr.gantrySidewalkSmoke','true'
+                mods { splineroads { source sourceSets.gameTest } }
+                args '--width','1440','--height','900'
+            }
+            if (project.hasProperty('parkingSmoke')) {
+                workingDirectory project.file(project.findProperty('parkingDir') ?: 'run/parking')
+                property 'sr.parkingSmoke', project.property('parkingSmoke').toString()
+                mods { splineroads { source sourceSets.gameTest } }
+                args '--width','1440','--height','900'
+            }
+            if (project.hasProperty('plantingSmoke')) {
+                workingDirectory project.file('run/plantingReview')
+                property 'sr.plantingSmoke','true'
+                mods { splineroads { source sourceSets.gameTest } }
+                args '--width','960','--height','720'
+            }
+            if (project.hasProperty('markingSmoke')) {
+                workingDirectory project.file('run/markingReview')
+                property 'sr.markingSmoke','true'
+                mods { splineroads { source sourceSets.gameTest } }
+                args '--width','960','--height','720'
+            }
+            if (project.hasProperty('tollGuardrailSmoke')) {
+                workingDirectory project.file('run/tollGuardrailReview')
+                property 'sr.tollGuardrailSmoke','true'
+                mods { splineroads { source sourceSets.gameTest } }
+                args '--width','1440','--height','900'
+            }
+            if (project.hasProperty('roofSurfaceSmoke')) {
+                workingDirectory project.file('run/roofSurfaceReview')
+                property 'sr.roofSurfaceSmoke','true'
+                mods { splineroads { source sourceSets.gameTest } }
+                args '--width','1280','--height','720'
+            }
+            if (project.hasProperty('junctionFeedbackSmoke')) {
+                workingDirectory project.file('run/junctionReview')
+                property 'sr.junctionFeedbackSmoke','true'
+                mods { splineroads { source sourceSets.gameTest } }
+                args '--width','1280','--height','720'
+            }
+            if (project.hasProperty('wetPavementSmoke')) {
+                workingDirectory project.file(project.hasProperty('shaderQA') ? 'run/weatherReviewShader' : 'run/wetPavementReview')
+                property 'sr.wetPavementSmoke', 'true'
+                mods { splineroads { source sourceSets.gameTest } }
+                args '--width', '1200', '--height', '700'
+            }
+            if (project.hasProperty('weatherSmoke')) {
+                workingDirectory project.file(project.hasProperty('shaderQA') ? 'run/weatherReviewShader' : 'run/weatherReview')
+                property 'sr.weatherSmoke', 'true'
+                mods { splineroads { source sourceSets.gameTest } }
+                args '--width', '1200', '--height', '700'
+            }
+            if (project.hasProperty('editorSmoke')) {
+                property 'sr.editorSmoke', (!project.hasProperty('facilityReviewSmoke') && !project.hasProperty('terrainReviewSmoke') && !project.hasProperty('streetDetailsSmoke') && !project.hasProperty('roadToolsSmoke') && !project.hasProperty('editorReachSmoke') && !project.hasProperty('clientMeshLightSmoke') && !project.hasProperty('frameTest') && !project.hasProperty('editorPerf') && !project.hasProperty('railSmoke') && !project.hasProperty('slopeSmoke') && !project.hasProperty('jobSmoke') && !project.hasProperty('scaleMeters') && !project.hasProperty('blueprintSmoke') && !project.hasProperty('dedicatedSmokePort') && !project.hasProperty('layerSmoke') && !project.hasProperty('taperSmoke') && !project.hasProperty('stationSmoke') && !project.hasProperty('feedbackSmoke')).toString()
+                property 'sr.facilityReviewSmoke', project.hasProperty('facilityReviewSmoke').toString()
+                if (project.hasProperty('facilityReviewSmoke')) property 'sr.facilityWidth', project.findProperty('editorWidth') ?: '1280' 
+                property 'sr.terrainReviewSmoke', project.hasProperty('terrainReviewSmoke').toString()
+                property 'sr.worldFrames', project.hasProperty('worldFrames').toString()
+                property 'sr.furnitureSmoke', project.hasProperty('furnitureSmoke').toString()
+                property 'sr.streetDetailsSmoke', project.hasProperty('streetDetailsSmoke').toString()
+                property 'sr.templatePlacementSmoke', project.hasProperty('templatePlacementSmoke').toString()
+                property 'sr.accessOnly', project.hasProperty('accessOnly').toString()
+                property 'sr.visualFeedback', (project.hasProperty('visualFeedback') || project.hasProperty('visualRoadOnly')).toString()
+                property 'sr.visualRoadOnly', project.hasProperty('visualRoadOnly').toString()
+                property 'sr.crossingSmoke', project.hasProperty('crossingSmoke').toString()
+                property 'sr.oneSideSmoke', project.hasProperty('oneSideSmoke').toString()
+                property 'sr.shaderSwitchQA', project.hasProperty('shaderSwitchQA').toString()
+                property 'sr.roadToolsSmoke', project.hasProperty('roadToolsSmoke').toString()
+                property 'sr.editorReachSmoke', project.hasProperty('editorReachSmoke').toString()
+                property 'sr.clientMeshLightSmoke', project.hasProperty('clientMeshLightSmoke').toString()
+                if (project.hasProperty('clientMeshLightSmoke')) {
+                    property 'sr.verifyLightReuse', 'true'
+                    property 'sr.lightFixtureOrdinary', project.hasProperty('ordinaryLight').toString()
+                }
+                property 'sr.frameTest', project.hasProperty('frameTest').toString()
+                property 'sr.frameStamp', project.findProperty('frameStamp') ?: ''
+                property 'sr.frameOverview', project.hasProperty('frameOverview').toString()
+                property 'sr.frameSelection', project.hasProperty('frameSelection').toString()
+                property 'sr.feedbackSmoke', project.hasProperty('feedbackSmoke').toString()
+                property 'sr.stationSmoke', project.hasProperty('stationSmoke').toString()
+                property 'sr.taperSmoke', project.hasProperty('taperSmoke').toString()
+                property 'sr.layerSmoke', project.hasProperty('layerSmoke').toString()
+                if(project.hasProperty('dedicatedSmokePort')) property 'sr.dedicatedSmokePort', project.property('dedicatedSmokePort').toString()
+                if(project.hasProperty('dedicatedRoad')) property 'sr.dedicatedRoad', project.property('dedicatedRoad').toString()
+                property 'sr.blueprintSmoke', project.hasProperty('blueprintSmoke').toString()
+                if (project.hasProperty('scaleMeters')) property 'sr.scaleMeters', project.property('scaleMeters').toString()
+                if (project.hasProperty('scaleWork')) property 'sr.scaleWork', project.property('scaleWork').toString()
+                property 'sr.jobSmoke', project.hasProperty('jobSmoke').toString()
+                property 'sr.slopeSmoke', project.hasProperty('slopeSmoke').toString()
+                property 'sr.railSmoke', project.hasProperty('railSmoke').toString()
+                property 'sr.editorPerf', project.hasProperty('editorPerf').toString()
+                mods { splineroads { source sourceSets.gameTest } }
+                if (project.hasProperty('editorWidth') && project.hasProperty('editorHeight'))
+                    args '--width', project.property('editorWidth'), '--height', project.property('editorHeight')
             }
         }
-        server {
-            args '--nogui'
-            if (project.hasProperty('feedbackFix7Server')) {
-                mods { splineroads { source sourceSets.gameTest } }
-                property 'road.feedbackFix7Server', 'true'
-                jvmArgs '-Xmx3G', '-XX:ActiveProcessorCount=4'
+        server { args '--nogui' }
+        gameTestServer {
+            if (project.hasProperty('slowInterchangeWorld')) {
+                property 'sr.slowInterchangeWorld', project.property('slowInterchangeWorld').toString()
+                property 'sr.interchangeTiming', 'true'
+                jvmArgs '-Xmx7G', '-XX:ActiveProcessorCount=4'
             }
-            if (project.hasProperty('feedbackFix6')) {
-                mods { splineroads { source sourceSets.gameTest } }
-                property 'road.feedbackFix6', 'true'
-                jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
-            }
-            if (project.hasProperty('feedbackFix5')) {
-                mods { splineroads { source sourceSets.gameTest } }
-                property 'road.feedbackFix5', 'true'
-                jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
-            }
-            if (project.hasProperty('feedbackFix4')) {
-                mods { splineroads { source sourceSets.gameTest } }
-                property 'road.feedbackFix4', 'true'
-                if (project.hasProperty('feedbackFix4Edit')) property 'road.feedbackFix4Edit', 'true'
-                if (project.hasProperty('feedbackFix4Resume')) property 'road.feedbackFix4Resume', project.property('feedbackFix4Resume')
-                jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
-            }
-            if (project.hasProperty('feedbackFix3')) {
-                mods { splineroads { source sourceSets.gameTest } }
-                property 'road.feedbackFix3', 'true'
-                if (project.hasProperty('feedbackFix3Safety')) property 'road.feedbackFix3Safety', 'true'
-                jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
-            }
-            if (project.hasProperty('feedbackFix2')) {
-                mods { splineroads { source sourceSets.gameTest } }
-                property 'road.feedbackFix2', 'true'
-                if (project.hasProperty('feedbackFix2RailWorld')) property 'road.feedbackFix2RailWorld', 'true'
-                if (project.hasProperty('feedbackFix2Geometry')) property 'road.feedbackFix2Geometry', 'true'
-                if (project.hasProperty('feedbackFix2Scenes')) property 'road.feedbackFix2Scenes', 'true'
-                if (project.hasProperty('feedbackFix2Profile')) {
-                    property 'road.feedbackFix2OnlySlow', 'true'
-                    jvmArgs '-XX:StartFlightRecording=settings=profile,dumponexit=true,filename=feedback-fix2.jfr'
+            workingDirectory project.file('run/' + (project.hasProperty('stampReview') ? 'gameTestStampReview' : project.hasProperty('testVetturaJar') ? 'gameTestVettura' : project.hasProperty('siteOnly') ? (project.findProperty('siteRunDir') ?: 'gameTestSite') : project.hasProperty('testMtr') || project.hasProperty('testMtrJar') ? 'gameTestMtr' : 'gameTestVanilla'))
+            args '--world', 'SR3-GameTest-' + UUID.randomUUID().toString().substring(0,8)
+            if (project.hasProperty('customFacilityServer')) property 'sr.facilityFixtures', project.file('src/gameTest/fixtures/facilities').absolutePath
+            if (project.hasProperty('facilityWalkFile')) property 'sr.facilityWalkFile', project.file(project.property('facilityWalkFile')).absolutePath
+            property 'sr.siteOnly', project.hasProperty('siteOnly').toString()
+            property 'sr.allStamps', (project.hasProperty('allStamps') || project.hasProperty('stampReview')).toString()
+            property 'sr.stampReview', project.hasProperty('stampReview').toString()
+            property 'sr.stampStyles', project.findProperty('stampStyles') ?: ''
+            def vehicleTests = project.hasProperty('testVetturaJar')
+            def namespaces = project.hasProperty('nativeVehicleTest') ? ['sr_vehicle'] : ['splineroads','sr_crossing','sr_single_side','sr_surface_feedback']
+            if (project.hasProperty('testCreateJar')) namespaces = ['sr_create','splineroads']
+            if (vehicleTests) namespaces += ['sr_vehicle','sr_tunnel_vehicle']
+            if (project.hasProperty('accessChecks')) namespaces = vehicleTests ? ['sr_crossing','sr_tunnel_vehicle'] : ['sr_crossing']
+            if (project.hasProperty('oneSideCheck')) namespaces = ['sr_single_side']
+            if (project.hasProperty('surfaceFeedback')) namespaces = ['sr_surface_feedback']
+            // The default local run keeps all 45 cases; CI can select either complete shard.
+            def freeRampNamespaces = ['sr_free_ramp','sr_surface_feedback','sr_diamond_world']
+            if (project.hasProperty('freeRampWorldShard')) {
+                if (!project.hasProperty('freeRampWorld')) throw new GradleException('freeRampWorldShard requires freeRampWorld')
+                switch (project.property('freeRampWorldShard').toString()) {
+                    case 'diamond': freeRampNamespaces = ['sr_diamond_world']; break
+                    case 'core': freeRampNamespaces = ['sr_free_ramp','sr_surface_feedback']; break
+                    default: throw new GradleException('freeRampWorldShard must be diamond or core')
                 }
-                jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
             }
-            if (project.hasProperty('feedbackFix1')) {
-                mods { splineroads { source sourceSets.gameTest } }
-                property 'road.feedbackFix1', 'true'
-                if (project.hasProperty('feedback212Edit')) property 'road.feedback212Edit', 'true'
-                if (project.hasProperty('feedback212Reload')) property 'road.feedback212Reload', 'true'
-                if (project.hasProperty('feedback212Cuts')) property 'road.feedback212Cuts', 'true'
-                jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
-            }
+            property 'forge.enabledGameTestNamespaces', project.hasProperty('freeform10Pipeline') ? 'sr_freeform10_pipeline' : project.hasProperty('endpointWorld') ? 'sr_surface_feedback' : project.hasProperty('freeRampTiming') ? 'sr_free_ramp_timing' : project.hasProperty('freeRampWorld') ? freeRampNamespaces.join(',') : project.hasProperty('fix16World') ? 'sr_surface_feedback,sr_crossing' : project.hasProperty('stampReview') ? 'sr_stamp' : namespaces.unique().join(',')
+            mods { splineroads { source sourceSets.gameTest } }
         }
     }
 }
 
 repositories {
-    if (project.hasProperty('roadXaeroDir')) flatDir { dirs project.property('roadXaeroDir') }
-    if (project.hasProperty('roadMtrRepository')) maven {
-        url = uri(project.property('roadMtrRepository'))
-        content { includeModule 'maven.modrinth', 'minecraft-transit-railway' }
+    if (project.hasProperty('firstPersonTestRepo')) maven { url uri(project.property('firstPersonTestRepo')); content { includeGroup 'sr.validation' } }
+    maven {
+        url = 'https://api.modrinth.com/maven'
+        content { includeGroup 'maven.modrinth' }
     }
-    // Optional isolated mirror of the same pinned official artifacts, for reproducible offline tests.
-
-    maven { url = 'https://api.modrinth.com/maven'; content { includeGroup 'maven.modrinth' } }
-    if (project.hasProperty('roadEmbeddiumDir')) flatDir { dirs project.property('roadEmbeddiumDir') }
-    if (project.hasProperty('roadOculusDir')) flatDir { dirs project.property('roadOculusDir') }
 }
 dependencies {
-    if (project.hasProperty('roadXaeroDir')) {
-        runtimeOnly fg.deobf('local.xaero:xaeroworldmap:1.47.0')
-        runtimeOnly fg.deobf('local.xaero:xaerominimap:26.6.0')
-    }
     minecraft 'net.minecraftforge:forge:1.20.1-47.4.20'
-    // Optional MTR 4.0.5 adapter; never bundle the mod or link it on the absent path.
-    if (project.hasProperty('roadMtrJar')) compileOnly files(project.property('roadMtrJar'))
+    compileOnly 'maven.modrinth:distanthorizonsapi:TuyyGndu' // 7.3.0, supplied at runtime by DH
+    if (project.hasProperty('mtrCompileJar')) compileOnly files(project.property('mtrCompileJar'))
     else compileOnly 'maven.modrinth:minecraft-transit-railway:R05lh1Ys'
-    if (project.hasProperty('roadMtr')) runtimeOnly fg.deobf('maven.modrinth:minecraft-transit-railway:R05lh1Ys')
-    if (project.hasProperty('roadEmbeddiumDir')) runtimeOnly fg.deobf('org.embeddedt:embeddium:0.3.31+mc1.20.1')
-    if (project.hasProperty('roadOculusDir')) runtimeOnly fg.deobf('net.coderbot:oculus:1.8.0')
+    if (project.findProperty('ultraClient') == 'navi') {
+        // Only for the interop probe. Use the development-mapped Test 4 JAR.
+        runtimeOnly files(project.property('ultraNaviJar'))
+    }
+    if (project.hasProperty('firstPersonTestRepo')) runtimeOnly fg.deobf('sr.validation:firstperson:2.4.8')
+    if (project.hasProperty('testCreateJar')) runtimeOnly files(project.property('testCreateJar'))
+    if (project.hasProperty('testMtr')) runtimeOnly fg.deobf('maven.modrinth:minecraft-transit-railway:R05lh1Ys')
+    if (project.hasProperty('testVetturaJar')) {
+        gameTestImplementation files(project.property('testVetturaJar'))
+        runtimeOnly files(project.property('testVetturaJar'), project.property('testVextrisJar'))
+    }
+    if (project.hasProperty('testMtrJar')) runtimeOnly files(project.property('testMtrJar'))
+}
+
+// Terrain fixtures are installed by each GameTest at its documented elevation.
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    doFirst {
+        File propsFile = project.file('run/' + (project.hasProperty('stampReview') ? 'gameTestStampReview' : project.hasProperty('testVetturaJar') ? 'gameTestVettura' : project.hasProperty('siteOnly') ? (project.findProperty('siteRunDir') ?: 'gameTestSite') : project.hasProperty('testMtr') || project.hasProperty('testMtrJar') ? 'gameTestMtr' : 'gameTestVanilla') + '/server.properties')
+        propsFile.parentFile.mkdirs()
+        def values = new Properties()
+        if (propsFile.isFile()) propsFile.withInputStream { values.load(it) }
+        values.setProperty('level-type','minecraft:flat')
+        // World tests provide their own fixtures. Villages can put buildings inside the test roads.
+        values.setProperty('generate-structures','false')
+        values.setProperty('generator-settings','{"layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}],"biome":"minecraft:plains"}')
+        propsFile.withOutputStream { values.store(it, 'SR isolated GameTest world') }
+    }
 }
 
 tasks.named('jar', Jar) {
@@ -279,19 +324,297 @@ tasks.named('jar', Jar) {
     manifest { attributes 'Implementation-Version': project.version }
     finalizedBy 'reobfJar'
 }
-
-tasks.register('validateFix8', JavaExec) {
-    dependsOn validationClasses
-    classpath = sourceSets.validation.runtimeClasspath
-    mainClass = 'com.sora.splineroads.world.FeedbackFix8'
-    args 'F:/SR-feedback-2.1.2-fix8/feedback-original.dat'
-    jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
+sourceSets {
+    verification {
+        compileClasspath += main.output + main.compileClasspath
+        runtimeClasspath += main.output + main.runtimeClasspath
+    }
+}
+tasks.register('verifyGraph', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.graph.GraphVerification'
+}
+tasks.register('verifyJunctionBoards', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.graph.JunctionBoardVerification'
+}
+tasks.register('verifyFix15Ramps', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.editor.Fix15RampGeometryVerification'
+    if (project.hasProperty('fix15Args')) args project.property('fix15Args').toString().split(' ')
+}
+tasks.register('verifyFix16Ramps', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.editor.Fix16RampVerification'
+    maxHeapSize = '1536m'
+}
+tasks.register('verifyFix17Performance', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.editor.Fix17PerformanceVerification'
+    maxHeapSize = '1536m'
+}
+tasks.register('verifyRampEditing', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.editor.Fix15EditedRouteVerification'
+}
+tasks.register('verifyTopologyScale', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.graph.TopologyScale'
+    args layout.buildDirectory.file('reports/topology-scale.csv').get().asFile.absolutePath
+}
+tasks.register('exportTollTextGeometry', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.editor.client.TollTextDepthVerification'
+    def report = layout.buildDirectory.file('reports/toll-text-geometry.json')
+    doFirst { report.get().asFile.parentFile.mkdirs() }
+    args '--export', report.get().asFile.absolutePath
+}
+tasks.register('exportShelterGeometry', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.editor.BusShelterSurfaceVerification'
+    def report = layout.buildDirectory.file('reports/shelter-geometry.json')
+    doFirst { report.get().asFile.parentFile.mkdirs() }
+    args '--export', report.get().asFile.absolutePath
+}
+tasks.register('benchmarkCollisionColumns', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.graph.DeckColumnIndexVerification'
+    args 'benchmark'
 }
 
-tasks.register('validateFix9', JavaExec) {
-    dependsOn validationClasses
-    classpath = sourceSets.validation.runtimeClasspath
-    mainClass = 'com.sora.splineroads.world.FeedbackFix9'
-    args 'F:/SR-feedback-2.1.2-fix9/feedback-original.dat'
-    jvmArgs '-Xmx6G', '-XX:ActiveProcessorCount=4'
+tasks.register('benchmarkRoofContact', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.graph.TunnelRoofContactBenchmark'
+    minHeapSize = '512m'
+    maxHeapSize = '512m'
+}
+
+tasks.register('verifyFreeRampGeometry', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.graph.FreeRampGeometryVerification'
+    maxHeapSize = '1536m'
+}
+tasks.register('verifyFreeRampPlanner', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.editor.FreeRampPlannerVerification'
+    maxHeapSize = '1536m'
+}
+tasks.register('verifyFreeRampSession', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.editor.client.FreeRampSessionVerification'
+}
+tasks.register('verifyFreeRampVisuals', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.editor.FreeRampVisualVerification'
+}
+tasks.register('verifyFreeRampMouths', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.editor.FreeRampMouthVerification'
+    maxHeapSize = '1536m'
+}
+tasks.register('verifyFreeRampValidation', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.editor.FreeRampValidationVerification'
+    maxHeapSize = '1536m'
+}
+tasks.register('verifyFreeformTerrain', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.graph.FreeformTerrainVerification'
+}
+tasks.register('verifyParallelDrawing', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.graph.ParallelDrawingVerification'
+}
+tasks.register('verifyMountainTerrain', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.graph.MountainTerrainVerification'
+}
+tasks.register('verifyRoadsideDetails', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.graph.RoadsideDetailsVerification'
+}
+[
+    verifyInterchangeSigns: 'com.sora.splineroads.graph.InterchangeSignsVerification',
+    verifySignFixture: 'com.sora.splineroads.graph.SignFixtureVerification',
+    verifySignText: 'com.sora.splineroads.graph.SignTextVerification',
+    verifySignStorage: 'com.sora.splineroads.editor.SignPostStorageVerification'
+].each { taskName, entryPoint ->
+    tasks.register(taskName, JavaExec) {
+        dependsOn verificationClasses
+        classpath = sourceSets.verification.runtimeClasspath
+        mainClass = entryPoint
+        maxHeapSize = '1536m'
+    }
+}
+tasks.register('verifyExitSignContracts') {
+    dependsOn 'verifyInterchangeSigns', 'verifySignFixture', 'verifySignText', 'verifySignStorage'
+}
+[
+    verifyDrawnAccessDraft: 'com.sora.splineroads.graph.DrawnAccessDraftVerification',
+    verifyDrawnAccess: 'com.sora.splineroads.graph.DrawnAccessVerification',
+    verifyNativeAccessAppearance: 'com.sora.splineroads.graph.NativeAccessAppearanceVerification',
+    verifyNativeAccessMarking: 'com.sora.splineroads.graph.NativeAccessMarkingVerification',
+    verifyNativeAccessStructure: 'com.sora.splineroads.graph.NativeAccessStructureVerification'
+].each { taskName, entryPoint ->
+    tasks.register(taskName, JavaExec) {
+        dependsOn verificationClasses
+        classpath = sourceSets.verification.runtimeClasspath
+        mainClass = entryPoint
+        maxHeapSize = '1536m'
+    }
+}
+tasks.register('verifyDrawnAccessContracts') {
+    dependsOn 'verifyDrawnAccessDraft', 'verifyDrawnAccess', 'verifyNativeAccessAppearance',
+        'verifyNativeAccessMarking', 'verifyNativeAccessStructure'
+}
+tasks.register('verifyFreeRamps') {
+    dependsOn 'verifyFreeRampGeometry', 'verifyFreeRampPlanner', 'verifyFreeRampSession',
+        'verifyFreeRampVisuals', 'verifyFreeRampMouths', 'verifyFreeRampValidation',
+        'verifyFreeformTerrain', 'verifyParallelDrawing', 'verifyMountainTerrain', 'verifyRoadsideDetails', 'verifyTrafficDirections', 'verifyFreeformLaneGeometry'
+}
+tasks.register('verifyFreeformLaneGeometry', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.editor.FreeformLaneGeometryVerification'
+    maxHeapSize = '1536m'
+}
+tasks.register('verifyTrafficDirections', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.graph.TrafficDirectionVerification'
+}
+tasks.register('benchmarkFreeRamps', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.graph.FreeRampPerformanceVerification'
+    minHeapSize = '1024m'
+    maxHeapSize = '1024m'
+}
+// Reproduce focused checks in an offline workspace using exactly the resolved compile libraries.
+tasks.register('stageFreeRampDependencies', Copy) {
+    from sourceSets.main.compileClasspath
+    into layout.buildDirectory.dir('freeform-dependencies')
+    include '*.jar'
+}
+tasks.named('check') { dependsOn 'verifyGraph', 'verifyJunctionBoards', 'verifyFreeRamps', 'verifyFix17Performance' }
+tasks.register('sourceDelivery', Zip) {
+    archiveFileName = "splineroads-${project.version}-source.zip"
+    destinationDirectory = layout.buildDirectory.dir('distributions')
+    into('SR-3.0') {
+        from(projectDir) {
+            include 'src/**', 'gradle/**', 'docs/**', '.github/**', 'THIRD_PARTY_LICENSES/**', 'gradlew', 'gradlew.bat', '*.gradle', 'gradle.properties', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md'
+            exclude '**/__pycache__/**', '**/*.pyc', '**/*.class', '**/*.jfr', '**/.gradle', '**/.gradle/**', 'docs/validation/**'
+        }
+    }
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    includeEmptyDirs = false
+}
+
+tasks.named('processGameTestResources') {
+    from('src/gameTest/resources/data/splineroads/structures/flat_plot.nbt') { into 'data/sr_freeform10_pipeline/structures' }
+    from('src/gameTest/resources/data/splineroads/structures/flat_plot.nbt') { into 'data/sr_free_ramp_timing/structures' }
+    from('src/gameTest/resources/data/splineroads/structures/flat_plot.nbt') { into 'data/sr_free_ramp/structures' }
+    from('src/gameTest/resources/data/splineroads/structures/flat_plot.nbt') { into 'data/sr_diamond_world/structures' }
+    from('src/gameTest/resources/data/splineroads/structures/flat_plot.nbt') { into 'data/sr_stamp/structures' }
+    from('src/gameTest/resources/data/splineroads/structures/flat_plot.nbt') { into 'data/sr_crossing/structures' }
+    from('src/gameTest/resources/data/splineroads/structures/flat_plot.nbt') { into 'data/sr_single_side/structures' }
+    from('src/gameTest/resources/data/splineroads/structures/flat_plot.nbt') { into 'data/sr_surface_feedback/structures' }
+    if (project.hasProperty('testVetturaJar')) {
+        from('src/gameTest/resources/data/splineroads/structures/flat_plot.nbt') { into 'data/sr_tunnel_vehicle/structures' }
+        from('src/gameTest/resources/data/splineroads/structures/flat_plot.nbt') { into 'data/sr_vehicle/structures' }
+    }
+}
+
+tasks.register('verifyRampModes', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.editor.RampModesVerification'
+}
+
+tasks.register('verifyRampClearance', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.editor.ClearanceRouteVerification'
+}
+
+tasks.register('verifyRouteModes', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.editor.RouteModesVerification'
+}
+
+tasks.register('verifyInnerLaneRoute', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.editor.InnerLaneRouteVerification'
+}
+
+// Focused regressions for the freeform8/freeform9 feedback.
+tasks.register('verifyNativeAccessPiers', JavaExec) {
+    dependsOn verificationClasses
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.sora.splineroads.graph.NativeAccessPierVerification'
+}
+
+[
+    verifyMixedFacilityJoins: 'com.sora.splineroads.editor.MixedFacilityVerification',
+    verifyBranchStream: 'com.sora.splineroads.editor.client.BranchStreamVerification',
+    verifySignalSeats: 'com.sora.splineroads.editor.SignalSeatVerification',
+    verifySlowLandings: 'com.sora.splineroads.graph.SlowLandingVerification',
+    verifyPlantingPavement: 'com.sora.splineroads.editor.PlantingPavementVerification',
+    verifyChannelizedLaneDirections: 'com.sora.splineroads.graph.ChannelizedLaneDirectionVerification',
+    verifyCycleUnderpassIndex: 'com.sora.splineroads.graph.CycleUnderpassIndexVerification',
+    verifyGroundFillTopology: 'com.sora.splineroads.editor.GroundFillTopologyVerification',
+    verifySharedStripIndex: 'com.sora.splineroads.graph.SharedStripIndexVerification',
+    verifyInterchangePavementIndex: 'com.sora.splineroads.graph.InterchangePavementIndexVerification',
+    verifyAccessJoinBatches: 'com.sora.splineroads.editor.AccessJoinBatchVerification',
+    verifySlipTurnCycles: 'com.sora.splineroads.editor.SlipTurnCycleVerification',
+    verifyDiamondSurfaces: 'com.sora.splineroads.graph.DiamondSurfaceVerification',
+    verifyInterchangeWeaving: 'com.sora.splineroads.editor.InterchangeWeavingVerification',
+    verifyNativeSlowContacts: 'com.sora.splineroads.editor.NativeSlowContactVerification',
+    verifyInterchangeCutFrames: 'com.sora.splineroads.editor.InterchangeCutFrameStorageVerification',
+    verifyBridgeSeatMemo: 'com.sora.splineroads.graph.BridgeSeatMemoVerification',
+    verifyLaneClipClover: 'com.sora.splineroads.editor.LaneClipCloverVerification',
+    verifyCyclePassageMemo: 'com.sora.splineroads.editor.CyclePassageMemoVerification',
+    verifyTemplatePreviewExecutor: 'com.sora.splineroads.editor.client.TemplatePreviewExecutorVerification',
+    verifyAdvanceSigns: 'com.sora.splineroads.graph.AdvanceSignVerification',
+    verifyInterchangeApproach: 'com.sora.splineroads.editor.InterchangeApproachVerification',
+    verifyNewRampPolicy: 'com.sora.splineroads.editor.NewRampPolicyVerification',
+    verifyCyclePassageBatches: 'com.sora.splineroads.editor.CyclePassageBatchVerification',
+    verifyNativeDrawingPiers: 'com.sora.splineroads.graph.NativeDrawingPierVerification',
+    verifyTollFeedback: 'com.sora.splineroads.graph.TollFeedbackVerification',
+    verifyTollDetail: 'com.sora.splineroads.graph.TollDetailVerification',
+    verifyTollTextDepth: 'com.sora.splineroads.editor.client.TollTextDepthVerification',
+    verifyTollContinuity: 'com.sora.splineroads.graph.TollContinuityVerification',
+    verifyParkingLayout: 'com.sora.splineroads.editor.ParkingLayoutVerification',
+    verifyParkingPreview: 'com.sora.splineroads.editor.client.ParkingPreviewVerification',
+    verifyDiamondLayouts: 'com.sora.splineroads.graph.DiamondLayoutVerification'
+].each { taskName, entryPoint ->
+    tasks.register(taskName, JavaExec) {
+        dependsOn verificationClasses
+        classpath = sourceSets.verification.runtimeClasspath
+        mainClass = entryPoint
+    }
 }

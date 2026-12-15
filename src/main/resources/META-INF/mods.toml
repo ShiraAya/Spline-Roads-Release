@@ -1,12 +1,13 @@
 modLoader="javafml"
-loaderVersion="[47,)"
-license="Spline Roads Non-Commercial License (META-INF/LICENSE.txt); third-party notices in META-INF/licenses"
+loaderVersion="[47,48)"
+license="Spline Roads Non-Commercial License"
 [[mods]]
 modId="splineroads"
-version="2.2"
+version="${file.jarVersion}"
 displayName="Spline Roads"
-authors="Sora, with AI-assisted implementation"
-description='''Independent endpoint-based solid spline roads. Generated with AI assistance.'''
+logoFile="splineroads-logo.png"
+authors="Sora"
+description='''城市道路网络编辑器 3.0.0。'''
 [[dependencies.splineroads]]
 modId="forge"
 mandatory=true

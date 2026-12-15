@@ -1,0 +1,14 @@
+{
+  "multipart": [
+    {"when":{"mark":"free|zone"},"apply":{"model":"splineroads:block/road_block"}},
+    {"when":{"mark":"north|east|south|west|ne|se|sw|nw"},"apply":{"model":"splineroads:block/parking_base"}},
+    {"when":{"mark":"north"},"apply":{"model":"splineroads:block/parking_line"}},
+    {"when":{"mark":"east"},"apply":{"model":"splineroads:block/parking_line","y":90}},
+    {"when":{"mark":"south"},"apply":{"model":"splineroads:block/parking_line","y":180}},
+    {"when":{"mark":"west"},"apply":{"model":"splineroads:block/parking_line","y":270}},
+    {"when":{"mark":"ne"},"apply":{"model":"splineroads:block/parking_corner"}},
+    {"when":{"mark":"se"},"apply":{"model":"splineroads:block/parking_corner","y":90}},
+    {"when":{"mark":"sw"},"apply":{"model":"splineroads:block/parking_corner","y":180}},
+    {"when":{"mark":"nw"},"apply":{"model":"splineroads:block/parking_corner","y":270}}
+  ]
+}

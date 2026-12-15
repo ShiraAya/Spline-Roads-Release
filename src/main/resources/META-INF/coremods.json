@@ -1,9 +1,1 @@
-{
-  "splineroads_terrain_upload": "coremods/terrain_upload.js",
-  "splineroads_mtr_snapshot": "coremods/mtr_snapshot.js",
-  "splineroads_client_light_budget": "coremods/client_light_budget.js",
-  "splineroads_light_snapshot": "coremods/light_snapshot.js",
-  "splineroads_palette_scratch": "coremods/palette_scratch.js",
-  "splineroads_pjm_region_io": "coremods/pjm_region_io.js",
-  "splineroads_xaero_roads": "coremods/xaero_roads.js"
-}
+{"splineroads_continuous_decks":"coremods/continuous_decks.js","splineroads_deck_navigation":"coremods/deck_navigation.js","splineroads_rail_snapshot":"coremods/rail_snapshot.js","splineroads_vettura_decks":"coremods/vettura_decks.js","splineroads_xaero_sampling":"coremods/xaero_roads.js","splineroads_dh_sampling":"coremods/dh_roads.js","splineroads_oculus_dh":"coremods/oculus_dh_roads.js","splineroads_editor_terrain":"coremods/editor_terrain.js"}

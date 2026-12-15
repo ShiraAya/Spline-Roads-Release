@@ -1,6 +1,0 @@
-{
-  "parent": "splineroads:item/tool_sprite",
-  "textures": {
-    "layer0": "splineroads:item/gui/road_connector"
-  }
-}
