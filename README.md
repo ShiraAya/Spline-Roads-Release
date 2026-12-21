@@ -13,7 +13,7 @@
 - 使用 Java 21、Minecraft Java 版 1.21.1 和 NeoForge 21.1.268。
 - 将 `splineroads-3.1.0-1.21.1-neoforge-beta.jar` 放入实例的 `mods`。每个实例只放一个 SR 文件，联机时客户端和服务端使用同一版本。
 - 这是独立的 Beta 移植。请先备份世界和实例根目录中的 `sr_buildings`，建议在新世界或副本中试用。未验证从 Minecraft 1.20.1 Forge 直接迁移世界。
-- 原生轨道及线路编辑需要另装 Minecraft Transit Railway 4.1.0-beta.2 的 NeoForge 1.21.1 版。未安装时，独立车站可使用标记节点。Distant Horizons 为可选远景集成。以上模组均未包含在安装包内。
+- Minecraft Transit Railway（MTR，NeoForge 4.1.0-beta.2）是可选模组。SR 用于建站台和连接轨道；装了对应版本的 MTR，SR 才能铺设 MTR 原生轨道。车厂和运营线路由玩家在 MTR 中创建。没装 MTR 时，SR 用原木标记轨道节点。Distant Horizons 为可选远景集成。以上模组均未包含在安装包内。
 
 ## 已知功能差异
 
