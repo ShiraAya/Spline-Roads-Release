@@ -14,7 +14,7 @@
 
 ## 可选集成
 
-地铁模拟器与原生轨道生成适配 Minecraft Transit Railway Fabric 4.1.0-beta.2。没有 MTR 时，高铁站可以用原木标出轨道节点。Distant Horizons 为可选的客户端远景集成。第三方模组均需另行安装，版本应与游戏对应。请优先使用原版渲染器测试道路和停车场。Forge 专用的车辆和光影补丁未包含在此版本中。
+Minecraft Transit Railway（MTR，Fabric 4.1.0-beta.2）是可选模组。SR 用于建站台和连接轨道；装了对应版本的 MTR，SR 才能铺设 MTR 原生轨道。车厂和运营线路由玩家在 MTR 中创建。没装 MTR 时，SR 用原木标记轨道节点。Distant Horizons 为可选的客户端远景集成。第三方模组均需另行安装，版本应与游戏对应。请优先使用原版渲染器测试道路和停车场。Forge 专用的车辆和光影补丁未包含在此版本中。
 
 ## 已知功能差异
 
