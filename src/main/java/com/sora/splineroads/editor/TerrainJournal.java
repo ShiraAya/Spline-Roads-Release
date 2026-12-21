@@ -9,8 +9,8 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.chunk.storage.ChunkSerializer;
 import net.minecraft.world.level.chunk.storage.IOWorker;
-import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.event.level.ChunkDataEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.level.ChunkDataEvent;
 import net.minecraft.nbt.*;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.dimension.DimensionType;
@@ -83,7 +83,7 @@ final class TerrainJournal {
             try{
                 if(compressed!=null)Files.write(tmp,compressed);
                 else if(interchange)CheckpointCompression.write(tag,tmp);
-                else NbtIo.writeCompressed(tag,tmp.toFile());
+                else NbtIo.writeCompressed(tag,tmp);
                 try(var channel=FileChannel.open(tmp,StandardOpenOption.WRITE)){channel.force(true);}
                 Files.move(tmp,target,StandardCopyOption.ATOMIC_MOVE);
             }finally{Files.deleteIfExists(tmp);}
@@ -143,9 +143,9 @@ final class TerrainJournal {
             if(chunk==null)chunk=level.getChunk(pos.x,pos.z);
             level.getPoiManager().flush(pos);
             var data=ChunkSerializer.write(level,chunk);
-            MinecraftForge.EVENT_BUS.post(new ChunkDataEvent.Save(chunk,level,data));
+            NeoForge.EVENT_BUS.post(new ChunkDataEvent.Save(chunk,level,data));
             if(scanner instanceof IOWorker worker)save.writes.add(worker.store(pos,data));
-            else chunks.chunkMap.write(pos,data);
+            else save.writes.add(chunks.chunkMap.write(pos,data));
             save.chunks.removeFirst();
             if(!save.holdTicketsUntilFlush)chunks.removeRegionTicket(SAVE_TICKET,pos,0,save.id);
             if(!save.chunks.isEmpty()&&System.nanoTime()>=until)return false;
@@ -192,7 +192,7 @@ final class TerrainJournal {
     static void recover(ServerLevel level,GraphStorage store,int written){
         var target=file(level);if(!Files.exists(target))return;
         try{
-            var t=NbtIo.readCompressed(target.toFile());
+            var t=NbtIo.readCompressed(target,net.minecraft.nbt.NbtAccounter.unlimitedHeap());
             var page=t.contains("Metro")?MetroPage.decode(t):null;
             var changes=page==null?TerrainEdits.decode(t.getList("Changes",Tag.TAG_COMPOUND)):page.changes(t.getBoolean("Undo"));
             var id=t.getUUID("Id");boolean committed=id.equals(store.lastTerrainTransaction);

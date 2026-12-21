@@ -13,7 +13,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.minecraftforge.fml.ModList;
+import net.neoforged.fml.ModList;
 
 public abstract class HubBuildings {
    private static final String[][] NAMES = new String[][]{
@@ -137,7 +137,7 @@ public abstract class HubBuildings {
       if (ModList.get() == null || !ModList.get().isLoaded("mtr")) {
          return true;
       } else if (!MetroBridge.available()) {
-         throw new IllegalArgumentException("高铁站铺轨需要 MTR 4.0.5（Forge 1.20.1）");
+         throw new IllegalArgumentException("高铁站铺轨需要 MTR 4.1.0-beta.2（NeoForge 1.21.1）");
       } else {
          return false;
       }

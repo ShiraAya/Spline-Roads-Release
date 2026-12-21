@@ -14,7 +14,7 @@ final class BuildWorkload {
     private double nanoPerWrite=12_000;
     private boolean probeMeasured,writeMeasured;
     private long available(ServerLevel level){
-        double occupied=level.getServer().getAverageTickTime();
+        double occupied=level.getServer().getAverageTickTimeNanos() / 1_000_000.0;
         return (long)(Math.max(5,Math.min(38,50-occupied))*1_000_000);
     }
     boolean queueBeforeMesh(ServerLevel level,RoadGraph.Segment road){

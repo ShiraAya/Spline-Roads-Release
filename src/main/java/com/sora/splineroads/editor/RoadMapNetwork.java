@@ -31,12 +31,11 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraftforge.event.TickEvent.Phase;
-import net.minecraftforge.event.TickEvent.PlayerTickEvent;
-import net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent;
-import net.minecraftforge.event.server.ServerStoppingEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 
 @EventBusSubscriber(modid = "splineroads")
 public final class RoadMapNetwork {
@@ -236,8 +235,8 @@ public final class RoadMapNetwork {
    }
 
    @SubscribeEvent
-   public static void tick(PlayerTickEvent e) {
-      if (e.phase == Phase.END && e.player instanceof ServerPlayer p) {
+   public static void tick(PlayerTickEvent.Post e) {
+      if (e.getEntity() instanceof ServerPlayer p) {
          RoadMapNetwork.View view = views.get(p.getUUID());
          if (view != null && view.level == p.serverLevel()) {
             GraphStorage store = GraphStorage.in(view.level);

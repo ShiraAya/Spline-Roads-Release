@@ -1,13 +1,11 @@
 package com.sora.splineroads.editor;
 
 import com.sora.splineroads.graph.Point3;
-import java.lang.reflect.Method;
 import java.util.*;
 import net.minecraft.core.*;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.*;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.level.block.entity.BannerPattern;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.*;
@@ -19,11 +17,9 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.phys.*;
 import net.minecraft.world.phys.shapes.*;
-import net.minecraftforge.fml.util.ObfuscationReflectionHelper;
 
 /** State and geometry of a decorative placement. The paid item is kept only by the server. */
 public final class DecorBlockSnapshot {
-    private static final Method PLACEMENT=ObfuscationReflectionHelper.findMethod(BlockItem.class,"m_5965_",BlockPlaceContext.class);
     private final CompoundTag state,item,displayItem,entity;
     private final BlockState renderState;
     final List<AABB> outline,collision;
@@ -39,9 +35,9 @@ public final class DecorBlockSnapshot {
     public BlockState state(){return renderState;}
     public String material(){return state.getString("Name");}
     public double bottom(){return bottom;}
-    public ItemStack displayItem(){return ItemStack.of(displayItem);}
+    public ItemStack displayItem(){return new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.parse(displayItem.getString("id"))));}
     public CompoundTag entityTag(){return entity.copy();}
-    ItemStack paidItem(){return ItemStack.of(item);}
+    ItemStack paidItem(HolderLookup.Provider registries){return ItemStack.parseOptional(registries,item);}
     private static <T extends Comparable<T>> BlockState apply(BlockState state,Property<T> property,String text){
         var value=property.getValue(text);return value.isPresent()?state.setValue(property,value.get()):state;
     }
@@ -50,9 +46,9 @@ public final class DecorBlockSnapshot {
         try{
             var adjusted=item.updatePlacementContext(original);
             if(adjusted!=null)context=adjusted;
-            var chosen=(BlockState)PLACEMENT.invoke(item,context);
+            var chosen=item.getPlacementState(context);
             if(chosen!=null)return chosen;
-        }catch(ReflectiveOperationException|RuntimeException ignored){/* Some items require a writable native cell. */}
+        }catch(RuntimeException ignored){/* Some items require a writable native cell. */}
         try{
             var chosen=item.getBlock().getStateForPlacement(context);
             if(chosen!=null)return chosen;
@@ -81,20 +77,17 @@ public final class DecorBlockSnapshot {
             try{state=block.getStateForPlacement(ctx);}catch(RuntimeException ex){state=null;}
             if(state==null)state=block.defaultBlockState();
         }
-        var values=unit.getTagElement(BlockItem.BLOCK_STATE_TAG);
-        if(values!=null)for(var key:values.getAllKeys()){
-            var property=state.getBlock().getStateDefinition().getProperty(key);
-            if(property!=null)state=apply(state,property,values.getString(key));
-        }
+        var properties=unit.get(net.minecraft.core.component.DataComponents.BLOCK_STATE);
+        if(properties!=null) state=properties.apply(state);
         List<AABB> outline,collision;
         try{outline=state.getShape(level,pos,CollisionContext.of(player)).toAabbs();}
         catch(RuntimeException ex){outline=List.of();}
         try{collision=state.getCollisionShape(level,pos,CollisionContext.of(player)).toAabbs();}
         catch(RuntimeException ex){collision=List.of();}
         if(outline.isEmpty())outline=collision.isEmpty()?List.of(new AABB(0,0,0,1,1,1)):collision;
-        var full=level.isClientSide?new CompoundTag():unit.save(new CompoundTag());
+        var full=level.isClientSide?new CompoundTag():(CompoundTag) unit.saveOptional(level.registryAccess());
         var model=modelStack(BuiltInRegistries.ITEM.getKey(unit.getItem()).toString());
-        return new DecorBlockSnapshot(NbtUtils.writeBlockState(state),full,model,BlockItem.getBlockEntityData(unit),outline,collision);
+        return new DecorBlockSnapshot(NbtUtils.writeBlockState(state),full,model,appearanceData(unit,level),outline,collision);
     }
     // Tracking gets a fresh, count-one fallback item. Serialising even a clean ItemStack
     // here could publish default capabilities attached by another mod.
@@ -105,23 +98,29 @@ public final class DecorBlockSnapshot {
         result.putByte("Count",(byte)1);
         return result;
     }
+    private static CompoundTag appearanceData(ItemStack unit, Level level){
+        var data=unit.getOrDefault(net.minecraft.core.component.DataComponents.BLOCK_ENTITY_DATA,net.minecraft.world.item.component.CustomData.EMPTY).copyTag();
+        var layers=unit.get(net.minecraft.core.component.DataComponents.BANNER_PATTERNS);
+        if(layers!=null) net.minecraft.world.level.block.entity.BannerPatternLayers.CODEC
+            .encodeStart(level.registryAccess().createSerializationContext(NbtOps.INSTANCE),layers).result()
+            .ifPresent(patterns->data.put("patterns",patterns));
+        return data;
+    }
     private static CompoundTag appearance(BlockState state,CompoundTag source){
         var result=new CompoundTag();
         if(source==null)return result;
         if(state.getBlock() instanceof AbstractBannerBlock){
             var patterns=new ListTag();
-            var input=source.getList("Patterns",Tag.TAG_COMPOUND);
+            var input=source.getList("patterns",Tag.TAG_COMPOUND);
             for(int i=0;i<Math.min(16,input.size());i++){
                 var row=input.getCompound(i);
-                if(!row.contains("Color",Tag.TAG_INT))continue;
-                int color=row.getInt("Color");String code=row.getString("Pattern");
-                if(color<0||color>15||code.isEmpty()||code.length()>64)continue;
-                var pattern=BannerPattern.byHash(code);
-                if(pattern==null)continue;
-                var entry=new CompoundTag();entry.putString("Pattern",pattern.value().getHashname());
-                entry.putInt("Color",color);patterns.add(entry);
+                var dye=DyeColor.byName(row.getString("color"),null);
+                var key=ResourceLocation.tryParse(row.getString("pattern"));
+                if(dye==null||key==null||key.toString().length()>128)continue;
+                var entry=new CompoundTag();entry.putString("pattern",key.toString());
+                entry.putString("color",dye.getSerializedName());patterns.add(entry);
             }
-            if(!patterns.isEmpty())result.put("Patterns",patterns);
+            if(!patterns.isEmpty())result.put("patterns",patterns);
         }else if(state.getBlock() instanceof SignBlock){
             for(String side:List.of("front_text","back_text")){
                 var sign=source.getCompound(side);
@@ -147,7 +146,7 @@ public final class DecorBlockSnapshot {
             var value=component.isJsonObject()?component.getAsJsonObject().get("text"):component;
             if(value!=null&&value.isJsonPrimitive()&&value.getAsJsonPrimitive().isString())line=value.getAsString();
         }catch(com.google.gson.JsonParseException ignored){}
-        return net.minecraft.network.chat.Component.Serializer.toJson(net.minecraft.network.chat.Component.literal(line));
+        return new com.google.gson.JsonPrimitive(line).toString();
     }
     private static ListTag boxes(List<AABB> boxes){
         var list=new ListTag();for(var b:boxes){var row=new ListTag();for(double v:new double[]{b.minX,b.minY,b.minZ,b.maxX,b.maxY,b.maxZ})row.add(DoubleTag.valueOf(v));list.add(row);}return list;

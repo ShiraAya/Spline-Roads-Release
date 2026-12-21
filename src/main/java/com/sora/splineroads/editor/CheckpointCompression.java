@@ -45,7 +45,7 @@ final class CheckpointCompression extends OutputStream {
 
     static void write(CompoundTag root, Path path) throws IOException {
         if (Runtime.getRuntime().availableProcessors() < 3) {
-            NbtIo.writeCompressed(root, path.toFile());
+            NbtIo.writeCompressed(root,path);
             return;
         }
         try (var output = new BufferedOutputStream(Files.newOutputStream(path), 64 * 1024)) {

@@ -3,11 +3,11 @@ function initializeCoreMod() {
     var InsnList = Java.type('org.objectweb.asm.tree.InsnList');
     var VarInsnNode = Java.type('org.objectweb.asm.tree.VarInsnNode');
     var MethodInsnNode = Java.type('org.objectweb.asm.tree.MethodInsnNode');
-    var API = Java.type('net.minecraftforge.coremod.api.ASMAPI');
+    var API = Java.type('net.neoforged.coremod.api.ASMAPI');
     var vec = 'Lnet/minecraft/world/phys/Vec3;';
     return {
         'sr_road_block_collisions': {
-            target:{type:'METHOD',class:'net.minecraft.world.level.CollisionGetter',methodName:API.mapMethod('m_186434_'),methodDesc:'(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/AABB;)Ljava/lang/Iterable;'},
+            target:{type:'METHOD',class:'net.minecraft.world.level.CollisionGetter',methodName:'getBlockCollisions',methodDesc:'(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/AABB;)Ljava/lang/Iterable;'},
             transformer:function(method){
                 var ins=method.instructions.toArray();
                 for(var i=0;i<ins.length;i++)if(ins[i].getOpcode()===Opcodes.ARETURN){
@@ -19,7 +19,7 @@ function initializeCoreMod() {
             }
         },
         'sr_road_raycast': {
-            target:{type:'METHOD',class:'net.minecraft.world.level.BlockGetter',methodName:API.mapMethod('m_45547_'),methodDesc:'(Lnet/minecraft/world/level/ClipContext;)Lnet/minecraft/world/phys/BlockHitResult;'},
+            target:{type:'METHOD',class:'net.minecraft.world.level.BlockGetter',methodName:'clip',methodDesc:'(Lnet/minecraft/world/level/ClipContext;)Lnet/minecraft/world/phys/BlockHitResult;'},
             transformer:function(method){
                 var ins=method.instructions.toArray();
                 for(var i=0;i<ins.length;i++)if(ins[i].getOpcode()===Opcodes.ARETURN){
@@ -31,7 +31,7 @@ function initializeCoreMod() {
             }
         },
         'sr_client_road_light_packet': {
-            target:{type:'METHOD',class:'net.minecraft.client.multiplayer.ClientPacketListener',methodName:API.mapMethod('m_194248_'),methodDesc:'(IILnet/minecraft/network/protocol/game/ClientboundLightUpdatePacketData;)V'},
+            target:{type:'METHOD',class:'net.minecraft.client.multiplayer.ClientPacketListener',methodName:'applyLightData',methodDesc:'(IILnet/minecraft/network/protocol/game/ClientboundLightUpdatePacketData;)V'},
             transformer:function(method){
                 var ins=method.instructions.toArray();
                 for(var i=0;i<ins.length;i++)if(ins[i].getOpcode()===Opcodes.RETURN){
@@ -44,7 +44,7 @@ function initializeCoreMod() {
             }
         },
         'sr_camera_server_light': {
-            target:{type:'METHOD',class:'net.minecraft.server.level.ServerChunkCache',methodName:API.mapMethod('m_6506_'),methodDesc:'(Lnet/minecraft/world/level/LightLayer;Lnet/minecraft/core/SectionPos;)V'},
+            target:{type:'METHOD',class:'net.minecraft.server.level.ServerChunkCache',methodName:'onLightUpdate',methodDesc:'(Lnet/minecraft/world/level/LightLayer;Lnet/minecraft/core/SectionPos;)V'},
             transformer:function(method){
                 var ins=method.instructions.toArray();
                 for(var i=0;i<ins.length;i++)if(ins[i].getOpcode()===Opcodes.RETURN){
@@ -56,7 +56,7 @@ function initializeCoreMod() {
             }
         },
         'sr_client_mesh_light': {
-            target:{type:'METHOD',class:'net.minecraft.client.multiplayer.ClientChunkCache',methodName:API.mapMethod('m_6506_'),methodDesc:'(Lnet/minecraft/world/level/LightLayer;Lnet/minecraft/core/SectionPos;)V'},
+            target:{type:'METHOD',class:'net.minecraft.client.multiplayer.ClientChunkCache',methodName:'onLightUpdate',methodDesc:'(Lnet/minecraft/world/level/LightLayer;Lnet/minecraft/core/SectionPos;)V'},
             transformer:function(method){
                 var hook=new InsnList();hook.add(new VarInsnNode(Opcodes.ALOAD,0));hook.add(new VarInsnNode(Opcodes.ALOAD,2));
                 hook.add(new MethodInsnNode(Opcodes.INVOKESTATIC,'com/sora/splineroads/editor/ContinuousCollision','clientLight','(Lnet/minecraft/world/level/chunk/ChunkSource;Lnet/minecraft/core/SectionPos;)V',false));
@@ -64,7 +64,7 @@ function initializeCoreMod() {
             }
         },
         'sr_weather_height': {
-            target:{type:'METHOD',class:'net.minecraft.world.level.Level',methodName:API.mapMethod('m_6924_'),methodDesc:'(Lnet/minecraft/world/level/levelgen/Heightmap$Types;II)I'},
+            target:{type:'METHOD',class:'net.minecraft.world.level.Level',methodName:'getHeight',methodDesc:'(Lnet/minecraft/world/level/levelgen/Heightmap$Types;II)I'},
             transformer:function(method){
                 var ins=method.instructions.toArray();
                 for(var i=0;i<ins.length;i++)if(ins[i].getOpcode()===Opcodes.IRETURN){
@@ -79,10 +79,10 @@ function initializeCoreMod() {
             }
         },
         'sr_weather_splashes': {
-            target:{type:'METHOD',class:'net.minecraft.client.renderer.LevelRenderer',methodName:API.mapMethod('m_109693_'),methodDesc:'(Lnet/minecraft/client/Camera;)V'},
+            target:{type:'METHOD',class:'net.minecraft.client.renderer.LevelRenderer',methodName:'tickRain',methodDesc:'(Lnet/minecraft/client/Camera;)V'},
             transformer:function(method){
                 var ins=method.instructions.toArray();
-                for(var i=0;i<ins.length;i++)if(ins[i] instanceof MethodInsnNode && ins[i].name===API.mapMethod('m_60812_')){
+                for(var i=0;i<ins.length;i++)if(ins[i] instanceof MethodInsnNode && ins[i].name==='getCollisionShape'){
                     method.instructions.set(ins[i],new MethodInsnNode(Opcodes.INVOKESTATIC,'com/sora/splineroads/editor/ContinuousCollision','rainSplashShape',
                         '(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/phys/shapes/VoxelShape;',false));
                 }
@@ -91,7 +91,7 @@ function initializeCoreMod() {
         },
         'sr_boundary_terrain_change': {
             target:{type:'METHOD',class:'net.minecraft.world.level.chunk.LevelChunk',
-                methodName:API.mapMethod('m_6978_'),methodDesc:'(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Z)Lnet/minecraft/world/level/block/state/BlockState;'},
+                methodName:'setBlockState',methodDesc:'(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Z)Lnet/minecraft/world/level/block/state/BlockState;'},
             transformer:function(method){
                 var ins=method.instructions.toArray();
                 var Simple=Java.type('org.objectweb.asm.tree.InsnNode');

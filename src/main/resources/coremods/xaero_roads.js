@@ -3,7 +3,7 @@
 function initializeCoreMod(){
   var O=Java.type('org.objectweb.asm.Opcodes');
   var Call=Java.type('org.objectweb.asm.tree.MethodInsnNode');
-  var API=Java.type('net.minecraftforge.coremod.api.ASMAPI');
+  var API=Java.type('net.neoforged.coremod.api.ASMAPI');
   var List=Java.type('org.objectweb.asm.tree.InsnList');
   var Var=Java.type('org.objectweb.asm.tree.VarInsnNode');
   var helper='com/sora/splineroads/editor/RoadMapSampling';
@@ -23,7 +23,7 @@ function initializeCoreMod(){
         var op=instructions[h];
         if(op.getOpcode()===O.INVOKEVIRTUAL&&op.owner==='net/minecraft/world/level/chunk/LevelChunk'
           &&op.desc==='(Lnet/minecraft/world/level/levelgen/Heightmap$Types;II)I'
-          &&(op.name===API.mapMethod('m_5885_')||op.name==='getHeight'||op.name==='m_5885_'))
+          &&(op.name==='getHeight'||op.name==='getHeight'||op.name==='getHeight'))
           heights.push({method:method,call:op});
         if(method.name==='getSectionBasedHeight'&&method.desc==='('+chunk+'I)I'&&op.getOpcode()===O.IRETURN)
           sections.push({method:method,call:op});
@@ -32,7 +32,7 @@ function initializeCoreMod(){
       var code=method.instructions.toArray();
       for(var j=0;j<code.length;j++){
         var n=code[j];if(n.getOpcode()===O.INVOKEVIRTUAL&&n.owner==='net/minecraft/world/level/chunk/LevelChunk'
-          &&(n.name===API.mapMethod('m_8055_')||n.name==='getBlockState'||n.name==='m_8055_')
+          &&(n.name==='getBlockState'||n.name==='getBlockState'||n.name==='getBlockState')
           &&n.desc==='(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/block/state/BlockState;')sites.push({method:method,call:n});
       }
     }

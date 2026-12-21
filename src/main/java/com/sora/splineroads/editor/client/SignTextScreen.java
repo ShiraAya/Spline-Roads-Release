@@ -11,15 +11,15 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.InputEvent;
-import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
-import net.minecraftforge.eventbus.api.*;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.neoforge.client.event.InputEvent;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.bus.api.*;
+import net.neoforged.fml.common.Mod;
 import org.lwjgl.glfw.GLFW;
 
 /** A small world-side editor, independent of the road camera and construction interface. */
-@Mod.EventBusSubscriber(modid="splineroads",value=Dist.CLIENT)
+@net.neoforged.fml.common.EventBusSubscriber(modid="splineroads",value=Dist.CLIENT)
 public final class SignTextScreen extends Screen {
     private static long requestSequence,openingRequest,openingUntil;
     private final UUID token;
@@ -106,8 +106,10 @@ public final class SignTextScreen extends Screen {
         var msg=EditorNetwork.message("cancelSignText");msg.putUUID("Token",token);EditorNetwork.send(msg);minecraft.setScreen(null);
     }
     @Override public boolean isPauseScreen(){return false;}
+    @Override public void renderBackground(GuiGraphics graphics, int x, int y, float delta) {}
+
     @Override public void render(GuiGraphics g,int mouseX,int mouseY,float partialTick){
-        renderBackground(g);g.fill(left,top,left+panelWidth,top+panelHeight,0xf0203037);
+        super.renderBackground(g,mouseX,mouseY,partialTick);g.fill(left,top,left+panelWidth,top+panelHeight,0xf0203037);
         g.fill(left,top,left+panelWidth,top+2,0xff66c8df);
         g.drawString(font,Component.literal("文字工具 · ").append(title),left+16,top+15,0xffe6eff2,false);
         g.drawString(font,"Ctrl + Enter 保存",left+16,top+31,0xffaabcc3,false);

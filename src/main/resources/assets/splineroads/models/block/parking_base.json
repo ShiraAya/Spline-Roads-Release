@@ -1,6 +1,6 @@
 {
   "parent":"splineroads:block/road_block",
-  "textures":{"particle":"#all","paint":"forge:white"},
+  "textures":{"particle":"#all","paint":"splineroads:block/parking_white"},
   "elements":[
     {"from":[0,0,0],"to":[16,16,16],"faces":{
       "down":{"texture":"#all","cullface":"down"},

@@ -16,13 +16,12 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.saveddata.SavedData;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.Mod;
 
 /** One catalog per game instance, or per dedicated server. No server-side paths
  * or building data are accepted from clients. Old world books are read only. */
-@Mod.EventBusSubscriber(modid="splineroads")
+@net.neoforged.fml.common.EventBusSubscriber(modid="splineroads")
 public final class CustomBuildings {
     private static final int MAX_CELLS=262144;
     private static final int MAX_SYNC=24*1024*1024;
@@ -112,7 +111,7 @@ public final class CustomBuildings {
     private static boolean owner(ServerPlayer p){
         var server=p.serverLevel().getServer();
         return !server.isDedicatedServer()&&server.isSingleplayerOwner(p.getGameProfile())
-                &&p.connection!=null&&p.connection.connection.isMemoryConnection();
+                &&p.connection!=null&&p.connection.getConnection().isMemoryConnection();
     }
     private static boolean writer(ServerPlayer p){
         return owner(p)||p.serverLevel().getServer().isDedicatedServer()&&p.hasPermissions(2);
@@ -201,8 +200,8 @@ public final class CustomBuildings {
         }
     }
 
-    @SubscribeEvent public static void captureTick(TickEvent.ServerTickEvent event){
-        if(event.phase!=TickEvent.Phase.END||active.isEmpty())return;
+    @SubscribeEvent public static void captureTick(net.neoforged.neoforge.event.tick.ServerTickEvent.Post event){
+        if(active.isEmpty())return;
         for(var it=active.values().iterator();it.hasNext();){
             var s=it.next();
             boolean live=s.level.getServer().getPlayerList().getPlayer(s.player.getUUID())==s.player;
@@ -327,11 +326,11 @@ public final class CustomBuildings {
         final Set<Integer> conflicting=new HashSet<>();
         Legacy(){rows=new ListTag();}
         Legacy(CompoundTag tag){rows=tag.getList("Entries",Tag.TAG_COMPOUND);}
-        @Override public CompoundTag save(CompoundTag data){data.put("Entries",rows.copy());return data;}
+        @Override public CompoundTag save(CompoundTag data, net.minecraft.core.HolderLookup.Provider registries){data.put("Entries",rows.copy());return data;}
     }
     private static Legacy legacy(ServerPlayer p){
         return p.serverLevel().getServer().overworld().getDataStorage().computeIfAbsent(
-            Legacy::new,Legacy::new,"splineroads_buildings_"+p.getUUID());
+            new SavedData.Factory<>(Legacy::new,(data, registries) -> new Legacy(data)),"splineroads_buildings_"+p.getUUID());
     }
     private static final class Catalog {
         final LinkedHashMap<Integer,CompoundTag> rows=new LinkedHashMap<>();

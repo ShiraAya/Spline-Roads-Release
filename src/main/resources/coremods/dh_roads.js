@@ -1,7 +1,7 @@
 /* DH 3.3 uses a separate opaque color/depth target. Draw there immediately after its opaque
  * terrain, before AO, water, fog, scaling and composition. No hooks run in its voxel loops. */
 function initializeCoreMod(){
-  var O=Java.type('org.objectweb.asm.Opcodes'), API=Java.type('net.minecraftforge.coremod.api.ASMAPI');
+  var O=Java.type('org.objectweb.asm.Opcodes'), API=Java.type('net.neoforged.coremod.api.ASMAPI');
   var Call=Java.type('org.objectweb.asm.tree.MethodInsnNode'), Var=Java.type('org.objectweb.asm.tree.VarInsnNode');
   var Field=Java.type('org.objectweb.asm.tree.FieldInsnNode'), List=Java.type('org.objectweb.asm.tree.InsnList');
   var params='com/seibel/distanthorizons/api/methods/events/sharedParameterObjects/DhApiRenderParam';

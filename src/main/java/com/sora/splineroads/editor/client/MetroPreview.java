@@ -23,7 +23,7 @@ final class MetroPreview {
             vertex(out,m,a);vertex(out,m,b);vertex(out,m,c);vertex(out,m,d);
         }
         private void vertex(VertexConsumer out,Matrix4f m,Vec3 p){
-            out.vertex(m,(float)p.x,(float)p.y,(float)p.z).color(argb).endVertex();
+            out.addVertex(m,(float)p.x,(float)p.y,(float)p.z).setColor(argb);
         }
     }
     private record Section(AABB area,List<Face> faces){}

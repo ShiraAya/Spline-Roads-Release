@@ -114,7 +114,7 @@ public final class AreaPlanting {
         return roots.size();
     }
 
-    private static boolean replaceable(BlockState state){return state.isAir()||state.is(Blocks.GRASS)||state.is(Blocks.FERN);}
+    private static boolean replaceable(BlockState state){return state.isAir()||state.is(Blocks.SHORT_GRASS)||state.is(Blocks.FERN);}
 
     private static Map<BlockPos,TerrainEdits.Delta> planTree(ServerPlayer player,BlockPos root,TreeConfiguration config,
             RandomSource random,Path2D area,Set<BlockPos> occupied){

@@ -5,16 +5,15 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.Input;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.MovementInputUpdateEvent;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.EventPriority;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.Mod;
 
 /** The remote camera replaces the client's terrain cache, but vanilla still
  * ticks the local body. Keep that body still until its own terrain returns. */
-@Mod.EventBusSubscriber(modid="splineroads",value=Dist.CLIENT)
+@net.neoforged.fml.common.EventBusSubscriber(modid="splineroads",value=Dist.CLIENT)
 public final class EditorBodyGuard {
     private static Hold current;
     private static final class Hold {
@@ -66,8 +65,8 @@ public final class EditorBodyGuard {
         // chunks return after close. Clear its new input before vanilla travel.
         hold.apply();clearInput(event.getInput());
     }
-    @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event){
-        if(event.phase!=TickEvent.Phase.START||current==null)return;
+    @SubscribeEvent public static void tick(net.neoforged.neoforge.client.event.ClientTickEvent.Pre event){
+        if(current==null)return;
         var mc=Minecraft.getInstance();var hold=current;
         if(mc.player!=hold.player||mc.level!=hold.level||hold.player.isRemoved()||!hold.player.isAlive()
                 ||hold.owners==0&&bodyTerrainReady(hold)){

@@ -1,29 +1,30 @@
-# Spline Roads 3.1.0
+# Spline Roads 3.1.0 · Minecraft 1.21.1 NeoForge Beta
 
-Spline Roads 是面向 Minecraft Java 版 1.20.1 的道路网络与城市规划编辑器。按默认键 `P` 打开编辑器。道路、划区、建筑和地铁工具都在同一个 Forge 模组中。
+按默认键 `P` 打开编辑器。创造模式提供路网、设施、划区、建筑和地铁等工具，生存模式打开贴面装饰工具。
+
+如果需要用 P 打开原版社交菜单，可在按键设置中为编辑器换一个键。
 
 ## 安装
 
-1. 使用 Java 17 和 Minecraft 1.20.1 对应的 Forge 47.4.20 或更新的 47.x 版本。
-2. 先备份世界和实例根目录中的 `sr_buildings`，再将旧版 SR 替换为 `splineroads-3.1.0.jar`。同一实例只留一个 SR 文件。联机时请让服务端和客户端使用同一版本。
-3. 若要生成原生站台轨道，可安装对应的 Minecraft Transit Railway。未安装时，高铁站用原木标出轨道节点。Distant Horizons 是可选的远景集成。两者均需另行获取。
+- 使用 Java 21、Minecraft Java 版 1.21.1 和 NeoForge 21.1.268。
+- 将 `splineroads-3.1.0-1.21.1-neoforge-beta.jar` 放入实例的 `mods`。每个实例只放一个 SR 文件，联机时客户端和服务端使用同一版本。
+- 这是独立的 Beta 移植。请先备份世界和实例根目录中的 `sr_buildings`，建议在新世界或副本中试用。未验证从 Minecraft 1.20.1 Forge 直接迁移世界。
+- 原生轨道及线路编辑需要另装 Minecraft Transit Railway 4.1.0-beta.2 的 NeoForge 1.21.1 版。未安装时，独立车站可使用标记节点。Distant Horizons 为可选远景集成。以上模组均未包含在安装包内。
 
 ## 从源码构建
 
-在项目根目录使用 JDK 17。首次构建需要联网下载 Gradle、Forge 及编译依赖。
+在项目根目录使用 JDK 21，首次构建需要联网下载依赖。
 
 | 系统 | 构建命令 |
 | --- | --- |
 | Linux、macOS | `./gradlew clean build` |
 | Windows | `gradlew.bat clean build` |
 
-Gradle Wrapper 固定为 8.8，ForgeGradle 为 6.0.54，使用 Minecraft 1.20.1 官方映射和 Forge 47.4.20。Distant Horizons API 7.3.0 和 MTR 4.0.5 仅用于编译。若已取得对应的 MTR Forge JAR，可在命令末尾添加 `-PmtrCompileJar=/path/to/mtr.jar`。构建产物位于 `build/libs/splineroads-3.1.0.jar`。
+Gradle Wrapper 固定为 8.14.3，使用 ModDevGradle 2.0.151 和官方映射。Distant Horizons API 7.3.0 和 MTR 4.1.0-beta.2 仅用于编译。若已有对应的 JAR，可以添加 `-PmtrCompileJar=/path/to/mtr.jar`、`-PdhCompileJar=/path/to/dh-api.jar`。构建产物位于 `build/libs/`。
 
 ## 版本与来源
 
-正式版沿用 3.1.0-Beta.5 的程序逻辑，仅更新版本标识、模组信息和编辑器内的版本文字。安装包的 SHA-256 为 `65654f8c57114e715f5b3a0105a3d0bd83f11a8804383c9274a6d47859083ac0`。
-
-本仓库提供该版本的独立源码快照，构建时无需旧版 SR。源码包含从早期工程沿用的文件、本版维护源码，以及使用官方映射从本模组已编译类恢复的部分 Java 文件。恢复过程可能改变局部变量名和控制流写法。重新编译的字节码、调试信息和压缩结果可能与发行文件不同。安装时请使用发行页的正式 JAR。
+基于 ShiraAya 的 [Spline Roads 3.1.0 正式版源码](https://github.com/ShiraAya/Spline-Roads-Release/commit/fd7fd797bd8246d6401029321740db1d73b6fde2) 移植。保留原版源码中从本项目已编译类按官方映射恢复的部分 Java 文件，构建无需旧版 SR。该分支适配了 NeoForge 事件与网络、保存接口、物品数据组件、渲染缓冲、编辑器相机和选装模组接口。
 
 ## License
 

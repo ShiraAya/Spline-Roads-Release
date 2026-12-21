@@ -246,14 +246,14 @@ final class ParkingJobs {
             try{
                 Files.createDirectories(path.getParent());
                 var tag=new CompoundTag();tag.put("Changes",TerrainEdits.encode(edits));
-                NbtIo.writeCompressed(tag,path.toFile());
+                NbtIo.writeCompressed(tag,path);
                 try(var file=FileChannel.open(path,StandardOpenOption.WRITE)){file.force(true);}
                 return new Batch(edits,null);
             }catch(IOException ex){throw new UncheckedIOException(ex);}
         }
         static Batch read(Path path,boolean reverse,boolean prepare){
             try{
-                var tag=NbtIo.readCompressed(path.toFile());
+                var tag=NbtIo.readCompressed(path,net.minecraft.nbt.NbtAccounter.unlimitedHeap());
                 if(!tag.contains("Changes",Tag.TAG_LIST))throw new IOException("停车场记录损坏");
                 var edits=TerrainEdits.decode(tag.getList("Changes",Tag.TAG_COMPOUND));
                 if(reverse)edits=edits.stream().map(Delta::reversed).toList();

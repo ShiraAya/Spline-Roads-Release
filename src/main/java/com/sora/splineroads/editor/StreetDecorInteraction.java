@@ -17,7 +17,7 @@ public final class StreetDecorInteraction {
         var held=player.getMainHandItem();
         if(!held.isEmpty()&&!held.is(Items.GLASS_BOTTLE))return null;
         var level=player.level();var eye=player.getEyePosition();var dir=player.getLookAngle();
-        double reach=player.getBlockReach();var end=eye.add(dir.scale(reach));
+        double reach=player.blockInteractionRange();var end=eye.add(dir.scale(reach));
         var store=level instanceof ServerLevel server?StreetDecorStore.server(server):StreetDecorStore.client(level);
         var item=store.pickNearby(eye,end,level.getGameTime());if(item==null)return null;
         if(!held.isEmpty()&&item.kind!=StreetDecor.Kind.DRINKING_FOUNTAIN)return null;

@@ -1,7 +1,7 @@
 package com.sora.splineroads.editor;
 
 import com.mojang.logging.LogUtils;
-import net.minecraftforge.fml.ModList;
+import net.neoforged.fml.ModList;
 
 /** No DH types here. Both the optional client renderer and the legacy hook enter through this gate. */
 public enum DhVersion {

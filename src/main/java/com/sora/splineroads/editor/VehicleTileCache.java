@@ -11,7 +11,7 @@ import java.util.*;
 import java.util.zip.*;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.minecraftforge.fml.loading.FMLPaths;
+import net.neoforged.fml.loading.FMLPaths;
 
 /** Optional derived data. A cache slot is reusable only for the exact triangles in this chunk. */
 final class VehicleTileCache {

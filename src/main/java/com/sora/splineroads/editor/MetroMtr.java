@@ -46,11 +46,10 @@ import org.mtr.core.tool.Vector;
 import org.mtr.libraries.com.google.gson.JsonElement;
 import org.mtr.libraries.com.google.gson.JsonObject;
 import org.mtr.libraries.it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
-import org.mtr.mapping.holder.ServerPlayerEntity;
-import org.mtr.mapping.registry.PacketHandler;
-import org.mtr.mod.Init;
-import org.mtr.mod.packet.PacketDeleteData;
-import org.mtr.mod.packet.PacketUpdateData;
+import org.mtr.packet.PacketHandler;
+import org.mtr.registry.RegistryServer;
+import org.mtr.packet.PacketDeleteData;
+import org.mtr.packet.PacketUpdateData;
 
 final class MetroMtr {
    private final Simulator sim;
@@ -186,7 +185,7 @@ final class MetroMtr {
       return level -> {
          for (ServerPlayer player : level.players()) {
             try {
-               Init.REGISTRY.sendPacketToClient(new ServerPlayerEntity(player), packet);
+               RegistryServer.sendPacketToClient(player, packet);
             } catch (LinkageError | RuntimeException var5x) {
                LogUtils.getLogger().warn("Station refresh deferred to native data request", var5x);
             }
@@ -604,10 +603,10 @@ final class MetroMtr {
 
                   for (int i = 0; i <= n; i++) {
                      Vector v = m.getPosition(i * 0.5, false);
-                     int x = (int)Math.floor(v.x);
-                     int y = (int)Math.floor(v.y);
-                     int z = (int)Math.floor(v.z);
-                     if (rail != existing || !(siding.distToCenterSqr(v.x, v.y, v.z) <= 36.0)) {
+                     int x = (int)Math.floor(v.x());
+                     int y = (int)Math.floor(v.y());
+                     int z = (int)Math.floor(v.z());
+                     if (rail != existing || !(siding.distToCenterSqr(v.x(), v.y(), v.z()) <= 36.0)) {
                         for (int h = -1; h <= 3; h++) {
                            for (int j = -1; j <= 1; j++) {
                               for (int k = -1; k <= 1; k++) {
@@ -728,10 +727,8 @@ final class MetroMtr {
       return level -> {
          for (ServerPlayer player : level.players()) {
             try {
-               ServerPlayerEntity target = new ServerPlayerEntity(player);
-
                for (PacketHandler message : messages) {
-                  Init.REGISTRY.sendPacketToClient(target, message);
+                  RegistryServer.sendPacketToClient(player, message);
                }
             } catch (LinkageError | RuntimeException var7x) {
                LogUtils.getLogger().warn("MTR client refresh failed, awaiting native data request", var7x);

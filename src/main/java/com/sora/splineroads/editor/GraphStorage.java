@@ -57,7 +57,7 @@ public final class GraphStorage extends SavedData {
     GraphStorage planningCopy(){return new GraphStorage(this);}
 
     static GraphStorage stored(ServerLevel level) {
-        var store=level.getDataStorage().computeIfAbsent(GraphStorage::read, () -> new GraphStorage(new RoadGraph()), "splineroads_graph");
+        var store=level.getDataStorage().computeIfAbsent(new SavedData.Factory<>(() -> new GraphStorage(new RoadGraph()), (data, registries) -> GraphStorage.read(data)), "splineroads_graph");
         store.historyServer=level.getServer();
         return store;
     }
@@ -576,7 +576,7 @@ public final class GraphStorage extends SavedData {
         }
         var mode=BoundaryMesh.Mode.valueOf(t.getString("Mode"));var material=t.getString("Material");
         if(mode==BoundaryMesh.Mode.MATERIAL && (net.minecraft.resources.ResourceLocation.tryParse(material)==null ||
-                !net.minecraft.core.registries.BuiltInRegistries.BLOCK.containsKey(new net.minecraft.resources.ResourceLocation(material))))
+                !net.minecraft.core.registries.BuiltInRegistries.BLOCK.containsKey(net.minecraft.resources.ResourceLocation.parse(material))))
             throw new IllegalArgumentException("未知的边界材质："+material);
         return new BoundaryMesh.Policy(mode,t.getDouble("Reach"),t.getDouble("Height"),material,ranges);
     }
@@ -628,17 +628,17 @@ public final class GraphStorage extends SavedData {
         finally { compressInterchangeCheckpoint=false; }
     }
 
-    @Override public void save(File file) {
+    @Override public void save(File file, net.minecraft.core.HolderLookup.Provider registries) {
         if(!isDirty())return;
         Path target=file.toPath().toAbsolutePath();
         var root=new CompoundTag();
-        root.put("data",save(new CompoundTag()));
+        root.put("data",save(new CompoundTag(),registries));
         NbtUtils.addCurrentDataVersion(root);
         try{
             Path temp=Files.createTempFile(target.getParent(),".splineroads-graph-",".tmp");
             try{
                 if(compressInterchangeCheckpoint)CheckpointCompression.write(root,temp);
-                else NbtIo.writeCompressed(root,temp.toFile());
+                else NbtIo.writeCompressed(root,temp);
                 try(var channel=FileChannel.open(temp,StandardOpenOption.WRITE)){channel.force(true);}
                 Files.move(temp,target,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
             }finally{Files.deleteIfExists(temp);}
@@ -650,7 +650,7 @@ public final class GraphStorage extends SavedData {
         metro.afterSave(history,target.getParent());
         setDirty(false);
     }
-    @Override public CompoundTag save(CompoundTag data) {
+    @Override public CompoundTag save(CompoundTag data, net.minecraft.core.HolderLookup.Provider registries) {
         if(history.retentionChanged||jobs.retentionChanged){
             if(historyServer==null)HistoryRetention.trim(List.of(this));else HistoryRetention.trimWorld(historyServer);
         }

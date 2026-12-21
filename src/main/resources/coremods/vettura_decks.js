@@ -1,7 +1,7 @@
 // In Vettura 1.2.3, wheels and body samples read LevelChunk directly, bypassing CollisionGetter.
 function initializeCoreMod() {
     var O = Java.type('org.objectweb.asm.Opcodes');
-    var API = Java.type('net.minecraftforge.coremod.api.ASMAPI');
+    var API = Java.type('net.neoforged.coremod.api.ASMAPI');
     var InsnList = Java.type('org.objectweb.asm.tree.InsnList');
     var Var = Java.type('org.objectweb.asm.tree.VarInsnNode');
     var Insn = Java.type('org.objectweb.asm.tree.InsnNode');
@@ -16,7 +16,7 @@ function initializeCoreMod() {
     var bridge = 'com/sora/splineroads/editor/ContinuousCollision';
     function matches(call,owner,desc,name,srg) {
         return call.getOpcode()===O.INVOKEVIRTUAL&&call.owner===owner&&call.desc===desc&&
-            (call.name===name||call.name===srg||call.name===API.mapMethod(srg));
+            (call.name===name||call.name===srg);
     }
     function probe(name, desc) {
         return {
@@ -25,8 +25,8 @@ function initializeCoreMod() {
                 var calls=method.instructions.toArray(),reads=[],shapes=[];
                 for(var i=0;i<calls.length;i++){
                     var call=calls[i];
-                    if(matches(call,'net/minecraft/world/level/chunk/LevelChunk','('+pos+')'+state,'getBlockState','m_8055_'))reads.push(call);
-                    if(matches(call,'net/minecraft/world/level/block/state/BlockState','('+view+pos+')'+shape,'getCollisionShape','m_60812_'))shapes.push(call);
+                    if(matches(call,'net/minecraft/world/level/chunk/LevelChunk','('+pos+')'+state,'getBlockState','getBlockState'))reads.push(call);
+                    if(matches(call,'net/minecraft/world/level/block/state/BlockState','('+view+pos+')'+shape,'getCollisionShape','getCollisionShape'))shapes.push(call);
                 }
                 // Version 1.2.3 reads one cell per loop and consumes that cell's state at one shape call.
                 // Retain the state-only bridge if a different method layout is encountered.

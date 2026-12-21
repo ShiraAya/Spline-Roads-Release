@@ -109,7 +109,7 @@ public final class TollGates {
     public static UUID pick(Player p){
         var data=active.get(p.level());
         if(data==null||p.isSpectator()||p.isShiftKeyDown()||!p.getMainHandItem().isEmpty())return null;
-        var eye=p.getEyePosition();var ray=p.getLookAngle();double best=p.getBlockReach();var end=eye.add(ray.scale(best));
+        var eye=p.getEyePosition();var ray=p.getLookAngle();double best=p.blockInteractionRange();var end=eye.add(ray.scale(best));
         var hit=p.level().clip(new ClipContext(eye,end,ClipContext.Block.OUTLINE,ClipContext.Fluid.NONE,p));
         if(hit.getType()!=HitResult.Type.MISS)best=eye.distanceTo(hit.getLocation());
         var deck=ContinuousCollision.pick(p.level(),eye,ray,best);if(deck!=null)best=eye.distanceTo(deck);

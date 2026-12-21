@@ -15,13 +15,13 @@ import net.minecraft.core.*;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraftforge.client.model.BakedModelWrapper;
-import net.minecraftforge.client.model.data.*;
+import net.neoforged.neoforge.client.model.BakedModelWrapper;
+import net.neoforged.neoforge.client.model.data.*;
 
 /** Road blocks and slabs use the road mesh's four-block world UVs and asphalt tint. */
-@net.minecraftforge.fml.common.Mod.EventBusSubscriber(modid="splineroads",value=net.minecraftforge.api.distmarker.Dist.CLIENT,bus=net.minecraftforge.fml.common.Mod.EventBusSubscriber.Bus.MOD)
+@net.neoforged.fml.common.EventBusSubscriber(modid="splineroads",value=net.neoforged.api.distmarker.Dist.CLIENT,bus=net.neoforged.fml.common.EventBusSubscriber.Bus.MOD)
 final class RoadAsphaltModel extends BakedModelWrapper<BakedModel> {
-  private static final ResourceLocation PAINT=ResourceLocation.fromNamespaceAndPath("forge","white");
+  private static final ResourceLocation PAINT=ResourceLocation.fromNamespaceAndPath("splineroads","block/parking_white");
   private static final int PAINT_ABGR=Integer.reverseBytes((RoadPaint.WHITE_COLOR<<8)|255);
   // Publish only complete immutable snapshots to chunk meshing workers.
   // A pad may arrive after the vanilla chunk, including on world re-entry.
@@ -51,9 +51,9 @@ final class RoadAsphaltModel extends BakedModelWrapper<BakedModel> {
     return null;
   }
   static final ModelProperty<BlockPos> POSITION=new ModelProperty<>();
-  @net.minecraftforge.eventbus.api.SubscribeEvent public static void register(net.minecraftforge.client.event.ModelEvent.ModifyBakingResult event){
-    event.getModels().replaceAll((key,model)->key.getNamespace().equals("splineroads")
-        && (key.getPath().equals("road_block")||key.getPath().equals("road_slab")||key.getPath().equals("parking_stripe")||key.getPath().equals("parking_floor"))?new RoadAsphaltModel(model):model);
+  @net.neoforged.bus.api.SubscribeEvent public static void register(net.neoforged.neoforge.client.event.ModelEvent.ModifyBakingResult event){
+    event.getModels().replaceAll((key,model)->key.id().getNamespace().equals("splineroads")
+        && (key.id().getPath().equals("road_block")||key.id().getPath().equals("road_slab")||key.id().getPath().equals("parking_stripe")||key.id().getPath().equals("parking_floor"))?new RoadAsphaltModel(model):model);
   }
   RoadAsphaltModel(BakedModel original){super(original);}
   @Override public ModelData getModelData(BlockAndTintGetter level,BlockPos pos,BlockState state,ModelData input){
@@ -92,7 +92,7 @@ final class RoadAsphaltModel extends BakedModelWrapper<BakedModel> {
           v=q.getDirection().getAxis()==Direction.Axis.Y?z:1-y;
         }
         vertices[at+3]=tint;
-        vertices[at+4]=Float.floatToRawIntBits(sprite.getU(u*16));vertices[at+5]=Float.floatToRawIntBits(sprite.getV(v*16));
+        vertices[at+4]=Float.floatToRawIntBits(sprite.getU((float)u));vertices[at+5]=Float.floatToRawIntBits(sprite.getV((float)v));
       }
       result.add(new BakedQuad(vertices,q.getTintIndex(),q.getDirection(),sprite,q.isShade()));
     }return List.copyOf(result);

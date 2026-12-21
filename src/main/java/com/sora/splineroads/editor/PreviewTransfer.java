@@ -5,7 +5,7 @@ import java.util.Arrays;
 import java.util.function.Consumer;
 import net.minecraft.nbt.*;
 
-/** Large editor previews cross the normal Forge channel in bounded, ordered packets. */
+/** Large editor previews cross the NeoForge payload channel in bounded, ordered packets. */
 public final class PreviewTransfer {
     private static final int PART = 240 * 1024;
     private static final int MAX = 32 * 1024 * 1024;
@@ -79,7 +79,7 @@ public final class PreviewTransfer {
         received += bytes.length;
         if (received < total) return null;
         try (var input = new DataInputStream(new ByteArrayInputStream(data))) {
-            var result = NbtIo.read(input, new NbtAccounter(MAX));
+            var result = NbtIo.read(input, NbtAccounter.create(MAX));
             if (input.available() != 0 || !("customCatalog".equals(part.getString("Action"))?"customCatalog":"status").equals(result.getString("Action")) || result.contains("PreviewPart")
                     || !result.getString("Dimension").equals(part.getString("Dimension"))
                     || result.getLong("Request") != part.getLong("Request")) throw invalid();

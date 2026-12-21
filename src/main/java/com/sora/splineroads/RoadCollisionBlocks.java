@@ -9,19 +9,19 @@ import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.entity.*;
 import net.minecraft.world.level.block.state.*;
 import net.minecraft.world.phys.shapes.*;
-import net.minecraftforge.eventbus.api.IEventBus;
-import net.minecraftforge.registries.*;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.registries.*;
 
 /** Native chunk blocks, with the sampled surface stored once when the road is built. */
 public final class RoadCollisionBlocks {
-    private static final DeferredRegister<Block> BLOCKS=DeferredRegister.create(ForgeRegistries.BLOCKS,SplineRoads.ID);
-    private static final DeferredRegister<BlockEntityType<?>> ENTITIES=DeferredRegister.create(ForgeRegistries.BLOCK_ENTITY_TYPES,SplineRoads.ID);
-    public static final RegistryObject<Block> FLAT=BLOCKS.register("deck_plate",()->new Plate(false));
-    public static final RegistryObject<Block> SHAPED=BLOCKS.register("deck_shape",Shaped::new);
-    public static final RegistryObject<Block> DRY_LINING=BLOCKS.register("dry_lining",DryLining::new);
+    private static final DeferredRegister<Block> BLOCKS=DeferredRegister.create(net.minecraft.core.registries.BuiltInRegistries.BLOCK,SplineRoads.ID);
+    private static final DeferredRegister<BlockEntityType<?>> ENTITIES=DeferredRegister.create(net.minecraft.core.registries.BuiltInRegistries.BLOCK_ENTITY_TYPE,SplineRoads.ID);
+    public static final java.util.function.Supplier<Block> FLAT=BLOCKS.register("deck_plate",()->new Plate(false));
+    public static final java.util.function.Supplier<Block> SHAPED=BLOCKS.register("deck_shape",Shaped::new);
+    public static final java.util.function.Supplier<Block> DRY_LINING=BLOCKS.register("dry_lining",DryLining::new);
     // The visible wall is a continuous mesh. Seal just the wet/dry interface in vanilla fluid simulation.
     private interface Dry extends LiquidBlockContainer {
-        @Override default boolean canPlaceLiquid(BlockGetter level,BlockPos pos,BlockState state,net.minecraft.world.level.material.Fluid fluid){return false;}
+        @Override default boolean canPlaceLiquid(net.minecraft.world.entity.player.Player player,BlockGetter level,BlockPos pos,BlockState state,net.minecraft.world.level.material.Fluid fluid){return false;}
         @Override default boolean placeLiquid(LevelAccessor level,BlockPos pos,BlockState state,net.minecraft.world.level.material.FluidState fluid){return false;}
     }
     private static final class DryLining extends Block implements Dry {
@@ -29,7 +29,7 @@ public final class RoadCollisionBlocks {
         @Override public VoxelShape getShape(BlockState state,BlockGetter view,BlockPos pos,CollisionContext context){return Shapes.empty();}
         @Override public RenderShape getRenderShape(BlockState state){return RenderShape.INVISIBLE;}
     }
-    public static final RegistryObject<BlockEntityType<Cell>> TYPE=ENTITIES.register("deck_shape",()->BlockEntityType.Builder.of(Cell::new,SHAPED.get()).build(null));
+    public static final java.util.function.Supplier<BlockEntityType<Cell>> TYPE=ENTITIES.register("deck_shape",()->BlockEntityType.Builder.of(Cell::new,SHAPED.get()).build(null));
     public static final net.minecraft.world.level.block.state.properties.IntegerProperty SLICE=net.minecraft.world.level.block.state.properties.IntegerProperty.create("slice",0,20);
     private static final VoxelShape[] FLATS=new VoxelShape[21];
     static {
@@ -131,16 +131,16 @@ public final class RoadCollisionBlocks {
         private volatile int[] boxes=new int[0];
         private volatile VoxelShape shape=Shapes.empty();
         Cell(BlockPos pos,BlockState state){super(TYPE.get(),pos,state);}
-        @Override public synchronized void load(CompoundTag tag){
-            super.load(tag);
+        @Override public synchronized void loadAdditional(CompoundTag tag,net.minecraft.core.HolderLookup.Provider registries){
+            super.loadAdditional(tag,registries);
             var data=tag.getIntArray("Boxes");
             if(!Arrays.equals(data,boxes)){
                 boxes=data.clone();shape=preparedShape(boxes);
             }
         }
         private VoxelShape collision(){return shape;}
-        @Override protected void saveAdditional(CompoundTag tag){super.saveAdditional(tag);tag.putIntArray("Boxes",boxes.clone());}
-        @Override public CompoundTag getUpdateTag(){return saveWithoutMetadata();}
+        @Override protected void saveAdditional(CompoundTag tag,net.minecraft.core.HolderLookup.Provider registries){super.saveAdditional(tag,registries);tag.putIntArray("Boxes",boxes.clone());}
+        @Override public CompoundTag getUpdateTag(net.minecraft.core.HolderLookup.Provider registries){return saveWithoutMetadata(registries);}
         @Override public ClientboundBlockEntityDataPacket getUpdatePacket(){return ClientboundBlockEntityDataPacket.create(this);}
     }
     private RoadCollisionBlocks(){}

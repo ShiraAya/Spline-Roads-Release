@@ -80,18 +80,17 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap.Types;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.minecraftforge.event.TickEvent.LevelTickEvent;
-import net.minecraftforge.event.TickEvent.Phase;
-import net.minecraftforge.event.entity.player.PlayerEvent.PlayerChangedDimensionEvent;
-import net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent;
-import net.minecraftforge.event.level.ChunkDataEvent.Save;
-import net.minecraftforge.event.level.ChunkWatchEvent.UnWatch;
-import net.minecraftforge.event.level.ChunkWatchEvent.Watch;
-import net.minecraftforge.event.level.LevelEvent.Unload;
-import net.minecraftforge.event.server.ServerStoppedEvent;
-import net.minecraftforge.event.server.ServerStoppingEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
+import net.neoforged.neoforge.event.tick.LevelTickEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerChangedDimensionEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent;
+import net.neoforged.neoforge.event.level.ChunkDataEvent.Save;
+import net.neoforged.neoforge.event.level.ChunkWatchEvent.UnWatch;
+import net.neoforged.neoforge.event.level.ChunkWatchEvent.Watch;
+import net.neoforged.neoforge.event.level.LevelEvent.Unload;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 
 @EventBusSubscriber(modid = "splineroads")
 public final class EditorServer {
@@ -3892,10 +3891,10 @@ public final class EditorServer {
    }
 
    @SubscribeEvent
-   public static void tickLevel(LevelTickEvent event) {
-      if (event.level instanceof ServerLevel level) {
+   public static void tickLevel(LevelTickEvent.Post event) {
+      if (event.getLevel() instanceof ServerLevel level) {
          GraphStorage store = GraphStorage.in(level);
-         if (event.phase == Phase.END) {
+         {
             ContinuousCollision.prepareVehicles(level);
 
             for (ServerPlayer p : level.players()) {

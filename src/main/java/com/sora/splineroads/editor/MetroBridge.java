@@ -9,8 +9,8 @@ import java.util.function.Function;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraftforge.fml.ModList;
-import net.minecraftforge.server.ServerLifecycleHooks;
+import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
 /** Optional MTR boundary. None of the signatures loaded without MTR refer to
  * its classes. The existing simulator tick hook is also the serialization
@@ -27,10 +27,10 @@ public final class MetroBridge {
     private static final ConcurrentHashMap<UUID,Task<?>> pending=new ConcurrentHashMap<>();
 
     public static boolean available(){
-        return ModList.get().getModContainerById("mtr").map(mod->"4.0.5".equals(mod.getModInfo().getVersion().toString())).orElse(false);
+        return ModList.get().getModContainerById("mtr").map(mod->"4.1.0-beta.2".equals(mod.getModInfo().getVersion().toString())).orElse(false);
     }
     private static <T> CompletableFuture<T> submit(ServerLevel level,Function<Object,T> operation){
-        if(!available())return CompletableFuture.failedFuture(new IllegalArgumentException("地铁工具需要 MTR 4.0.5（Forge 1.20.1）"));
+        if(!available())return CompletableFuture.failedFuture(new IllegalArgumentException("地铁工具需要 MTR 4.1.0-beta.2（NeoForge 1.21.1）"));
         var key=level.dimension().location();
         var id=UUID.randomUUID();
         var result=new CompletableFuture<T>();

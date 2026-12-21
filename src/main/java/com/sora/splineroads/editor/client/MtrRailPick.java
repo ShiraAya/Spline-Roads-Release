@@ -6,7 +6,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.mtr.core.data.Position;
 import org.mtr.core.data.TransportMode;
-import org.mtr.mod.client.MinecraftClientData;
+import org.mtr.client.MinecraftClientData;
 
 final class MtrRailPick {
     static java.util.List<BlockPos> openSidings(){
@@ -33,9 +33,9 @@ final class MtrRailPick {
             if(!bounds.contains(eye)&&bounds.clip(eye,end).isEmpty())continue;
             double length=m.getLength();int intervals=(int)Math.ceil(length);
             if(intervals<1||intervals>1800)continue;
-            var first=m.getPosition(0,false);var last=new Vec3(first.x,first.y,first.z);
+            var first=m.getPosition(0,false);var last=new Vec3(first.x(),first.y(),first.z());
             for(int i=1;i<=intervals;i++){
-                var p=m.getPosition(length*i/intervals,false);var point=new Vec3(p.x,p.y,p.z);
+                var p=m.getPosition(length*i/intervals,false);var point=new Vec3(p.x(),p.y(),p.z());
                 var offset=last.subtract(eye);var span=point.subtract(last);
                 double axial=span.dot(direction);
                 var normal=span.subtract(direction.scale(axial));

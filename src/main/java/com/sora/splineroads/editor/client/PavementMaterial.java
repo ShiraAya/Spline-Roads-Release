@@ -11,9 +11,9 @@ import org.lwjgl.opengl.*;
 
 /** Shader packs apply their terrain rain and reflection pass to the deck and its paint. */
 final class PavementMaterial extends RenderStateShard {
-    static final ResourceLocation ASPHALT=new ResourceLocation("splineroads","textures/road/asphalt.png");
-    private static final ResourceLocation WHITE=new ResourceLocation("splineroads","textures/road/white.png");
-    private static final ResourceLocation ASPHALT_SPRITE=new ResourceLocation("splineroads","block/terrain_asphalt");
+    static final ResourceLocation ASPHALT=ResourceLocation.fromNamespaceAndPath("splineroads","textures/road/asphalt.png");
+    private static final ResourceLocation WHITE=ResourceLocation.fromNamespaceAndPath("splineroads","textures/road/white.png");
+    private static final ResourceLocation ASPHALT_SPRITE=ResourceLocation.fromNamespaceAndPath("splineroads","block/terrain_asphalt");
     private static net.minecraft.client.renderer.texture.TextureAtlasSprite sprite;
     static net.minecraft.client.renderer.texture.TextureAtlasSprite sprite(){
         if(sprite==null)sprite=Minecraft.getInstance().getTextureAtlas(net.minecraft.world.inventory.InventoryMenu.BLOCK_ATLAS).apply(ASPHALT_SPRITE);
@@ -21,8 +21,8 @@ final class PavementMaterial extends RenderStateShard {
     }
     private static ShaderInstance worldAsphalt;
     private static final ShaderStateShard asphaltShader=new ShaderStateShard(()->worldAsphalt!=null?worldAsphalt:GameRenderer.getRendertypeEntityCutoutNoCullShader());
-    static void registerShader(net.minecraftforge.client.event.RegisterShadersEvent event)throws java.io.IOException{
-        event.registerShader(new ShaderInstance(event.getResourceProvider(),new ResourceLocation("splineroads","road_world_asphalt"),DefaultVertexFormat.NEW_ENTITY),shader->worldAsphalt=shader);
+    static void registerShader(net.neoforged.neoforge.client.event.RegisterShadersEvent event)throws java.io.IOException{
+        event.registerShader(new ShaderInstance(event.getResourceProvider(),ResourceLocation.fromNamespaceAndPath("splineroads","road_world_asphalt"),DefaultVertexFormat.NEW_ENTITY),shader->worldAsphalt=shader);
     }
     private static AbstractTexture filtered;
     private static int filteredId;

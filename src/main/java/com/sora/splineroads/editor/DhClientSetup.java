@@ -1,12 +1,12 @@
 package com.sora.splineroads.editor;
 
 import com.mojang.logging.LogUtils;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 
-@Mod.EventBusSubscriber(modid="splineroads", value=Dist.CLIENT, bus=Mod.EventBusSubscriber.Bus.MOD)
+@net.neoforged.fml.common.EventBusSubscriber(modid="splineroads", value=Dist.CLIENT, bus=net.neoforged.fml.common.EventBusSubscriber.Bus.MOD)
 public final class DhClientSetup {
     @SubscribeEvent
     public static void setup(FMLClientSetupEvent event) {

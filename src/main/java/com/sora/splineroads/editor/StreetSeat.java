@@ -8,14 +8,13 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.eventbus.api.IEventBus;
-import net.minecraftforge.network.NetworkHooks;
-import net.minecraftforge.registries.*;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.registries.*;
 
 /** Short-lived vanilla riding anchor. Unoccupied furniture has no entity. */
 public final class StreetSeat extends Entity {
-    private static final DeferredRegister<EntityType<?>> TYPES=DeferredRegister.create(ForgeRegistries.ENTITY_TYPES,"splineroads");
-    public static final RegistryObject<EntityType<StreetSeat>> TYPE=TYPES.register("street_seat",
+    private static final DeferredRegister<EntityType<?>> TYPES=DeferredRegister.create(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE,"splineroads");
+    public static final java.util.function.Supplier<EntityType<StreetSeat>> TYPE=TYPES.register("street_seat",
         ()->EntityType.Builder.<StreetSeat>of(StreetSeat::new,MobCategory.MISC).sized(.20f,.10f)
             .clientTrackingRange(6).updateInterval(20).noSave().noSummon().build("splineroads:street_seat"));
     private UUID facility;
@@ -84,8 +83,7 @@ public final class StreetSeat extends Entity {
         }
         return super.getDismountLocationForPassenger(passenger);
     }
-    @Override protected void defineSynchedData(){}
+    @Override protected void defineSynchedData(net.minecraft.network.syncher.SynchedEntityData.Builder builder){}
     @Override protected void readAdditionalSaveData(CompoundTag tag){}
     @Override protected void addAdditionalSaveData(CompoundTag tag){}
-    @Override public Packet<ClientGamePacketListener> getAddEntityPacket(){return NetworkHooks.getEntitySpawningPacket(this);}
 }

@@ -87,7 +87,7 @@ final class ZoneJobs {
 
    static ZoneJobs.Page read(Path path, boolean undo) {
       try {
-         CompoundTag tag = NbtIo.readCompressed(path.toFile());
+         CompoundTag tag = NbtIo.readCompressed(path,net.minecraft.nbt.NbtAccounter.unlimitedHeap());
          StreetZone.Lot lot = StreetZone.Lot.read(tag.getCompound("Lot"));
          List<TerrainEdits.Delta> changes = TerrainEdits.decode(tag.getList("Changes", 10));
          if (changes.isEmpty()) {

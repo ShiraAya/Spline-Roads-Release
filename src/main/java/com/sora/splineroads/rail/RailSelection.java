@@ -6,7 +6,7 @@ import java.util.concurrent.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
-import net.minecraftforge.fml.ModList;
+import net.neoforged.fml.ModList;
 
 /** Snapshot requests contain only values. Live MTR rails remain on the simulator thread. */
 public final class RailSelection {

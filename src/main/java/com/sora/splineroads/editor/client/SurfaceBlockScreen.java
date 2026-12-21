@@ -21,6 +21,8 @@ final class SurfaceBlockScreen extends Screen {
         button(142,"关闭",this::onClose);
     }
     @Override public void tick(){if(minecraft.player==null||!minecraft.player.mayBuild()||minecraft.player.isSpectator())onClose();}
+    @Override public void renderBackground(GuiGraphics graphics, int x, int y, float delta) {}
+
     @Override public void render(GuiGraphics g,int x,int y,float delta){
         if(x<width-118)tool.hover(x,y,width,height);else if(!tool.lifting)tool.clear();
         g.drawString(font,"贴面装饰 · "+tool.held(),7,8,0xffffff);
@@ -36,7 +38,7 @@ final class SurfaceBlockScreen extends Screen {
         if(b==0&&tool.lifting){tool.lift(-dy*5/height);return true;}return super.mouseDragged(x,y,b,dx,dy);
     }
     @Override public boolean mouseReleased(double x,double y,int b){tool.lifting=false;return super.mouseReleased(x,y,b);}
-    @Override public boolean mouseScrolled(double x,double y,double amount){
-        if(hasControlDown()){tool.rotate(amount>0?1:-1);return true;}return super.mouseScrolled(x,y,amount);
+    @Override public boolean mouseScrolled(double x,double y,double horizontal,double amount){
+        if(hasControlDown()){tool.rotate(amount>0?1:-1);return true;}return super.mouseScrolled(x,y,horizontal,amount);
     }
 }

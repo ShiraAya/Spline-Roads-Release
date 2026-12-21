@@ -57,21 +57,21 @@ import net.minecraft.world.level.chunk.ChunkSource;
 import net.minecraft.world.level.chunk.EmptyLevelChunk;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap.Types;
-import net.minecraft.world.level.pathfinder.BlockPathTypes;
+import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.HitResult.Type;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.minecraftforge.event.entity.EntityJoinLevelEvent;
-import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
-import net.minecraftforge.event.level.ChunkEvent;
-import net.minecraftforge.event.level.ChunkEvent.Load;
-import net.minecraftforge.event.level.LevelEvent.Unload;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.ModList;
-import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
+import net.neoforged.neoforge.event.level.ChunkEvent;
+import net.neoforged.neoforge.event.level.ChunkEvent.Load;
+import net.neoforged.neoforge.event.level.LevelEvent.Unload;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModList;
+import net.neoforged.fml.common.EventBusSubscriber;
 
 @EventBusSubscriber(modid = "splineroads")
 public final class ContinuousCollision {
@@ -279,7 +279,7 @@ public final class ContinuousCollision {
    }
 
    @SubscribeEvent
-   public static void unloaded(net.minecraftforge.event.level.ChunkEvent.Unload event) {
+   public static void unloaded(net.neoforged.neoforge.event.level.ChunkEvent.Unload event) {
       changedChunk(event);
    }
 
@@ -535,11 +535,11 @@ public final class ContinuousCollision {
       return Double.isNaN(deck) ? vanilla : Math.max(vanilla, deck);
    }
 
-   public static BlockPathTypes pathType(BlockPathTypes vanilla, BlockGetter view, BlockPos at) {
-      if (vanilla != BlockPathTypes.OPEN) {
+   public static PathType pathType(PathType vanilla, BlockGetter view, BlockPos at) {
+      if (vanilla != PathType.OPEN) {
          return vanilla;
       } else {
-         return Double.isNaN(navigationHeight(view, at.above())) ? vanilla : BlockPathTypes.BLOCKED;
+         return Double.isNaN(navigationHeight(view, at.above())) ? vanilla : PathType.BLOCKED;
       }
    }
 

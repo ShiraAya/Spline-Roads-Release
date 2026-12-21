@@ -11,7 +11,7 @@ import java.security.*;
 import java.util.*;
 import java.util.zip.*;
 import javax.imageio.ImageIO;
-import net.minecraftforge.fml.loading.FMLPaths;
+import net.neoforged.fml.loading.FMLPaths;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 /** Reads bounded input in place. Zip entries and saved texture paths are never extracted. */

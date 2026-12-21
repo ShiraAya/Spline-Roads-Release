@@ -48,7 +48,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
-import net.minecraftforge.fml.ModList;
+import net.neoforged.fml.ModList;
 import org.slf4j.Logger;
 
 final class MetroJobs {
@@ -268,20 +268,20 @@ final class MetroJobs {
 
    private static void checkSiding(ServerLevel world, MetroPlan plan) {
       for (BlockPos node : contacts(plan)) {
-         if (!BuiltInRegistries.BLOCK.getKey(world.getBlockState(node).getBlock()).equals(new ResourceLocation("mtr", "rail"))) {
+         if (!BuiltInRegistries.BLOCK.getKey(world.getBlockState(node).getBlock()).equals(ResourceLocation.fromNamespaceAndPath("mtr", "rail"))) {
             throw new MetroSurvey.Conflict(node, "既有站台或接轨节点已变化，请检查后再试");
          }
       }
 
       BlockPos p = plan.request().siding();
-      if (p != null && !BuiltInRegistries.BLOCK.getKey(world.getBlockState(p).getBlock()).equals(new ResourceLocation("mtr", "rail"))) {
+      if (p != null && !BuiltInRegistries.BLOCK.getKey(world.getBlockState(p).getBlock()).equals(ResourceLocation.fromNamespaceAndPath("mtr", "rail"))) {
          throw new MetroSurvey.Conflict(p, "车厂侧线的列车节点已缺失");
       }
    }
 
    private static void requireMtr() {
       if (!MetroBridge.available()) {
-         throw new IllegalArgumentException("地铁工具需要 MTR 4.0.5（Forge 1.20.1）");
+         throw new IllegalArgumentException("地铁工具需要 MTR 4.1.0-beta.2（NeoForge 1.21.1）");
       }
    }
 

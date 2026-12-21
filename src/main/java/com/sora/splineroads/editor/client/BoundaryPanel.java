@@ -210,7 +210,7 @@ final class BoundaryPanel {
         // GUI quads are culled. Orient the triangle in screen coordinates.
         boolean reverse=(b.x()-a.x())*(c.z()-a.z())-(b.z()-a.z())*(c.x()-a.x())>0;
         for(var p:reverse?List.of(a,c,b,b):List.of(a,b,c,c))
-            consumer.vertex(pose,(float)(v.x()+p.x()*v.scale()),(float)(v.y()+p.z()*v.scale()),0)
-                    .color((color>>16)&255,(color>>8)&255,color&255,255).endVertex();
+            consumer.addVertex(pose,(float)(v.x()+p.x()*v.scale()),(float)(v.y()+p.z()*v.scale()),0)
+                    .setColor((color>>16)&255,(color>>8)&255,color&255,255);
     }
 }

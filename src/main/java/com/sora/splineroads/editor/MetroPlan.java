@@ -21,7 +21,7 @@ public record MetroPlan(Request request,Direction forward,List<Span> spans,Origi
             t.putString("Name",name);return t;
         }
         static Origin read(CompoundTag t){
-            return new Origin(NbtUtils.readBlockPos(t.getCompound("Min")),NbtUtils.readBlockPos(t.getCompound("Max")),t.getString("Name"));
+            return new Origin(NbtUtils.readBlockPos(t,"Min").orElseThrow(),NbtUtils.readBlockPos(t,"Max").orElseThrow(),t.getString("Name"));
         }
     }
     public enum Style { LIGHT, GALLERY, ARCH }

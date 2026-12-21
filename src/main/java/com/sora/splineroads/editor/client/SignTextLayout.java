@@ -27,18 +27,15 @@ final class SignTextLayout {
     }
     static final class Bounds implements VertexConsumer {
         double left=Double.POSITIVE_INFINITY,right=-left,top=left,bottom=-left;
-        public VertexConsumer vertex(double x,double y,double z){
+        public VertexConsumer addVertex(float x,float y,float z){
             left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
             return this;
         }
-        public VertexConsumer color(int r,int g,int b,int a){return this;}
-        public VertexConsumer uv(float u,float v){return this;}
-        public VertexConsumer overlayCoords(int u,int v){return this;}
-        public VertexConsumer uv2(int u,int v){return this;}
-        public VertexConsumer normal(float x,float y,float z){return this;}
-        public void endVertex(){}
-        public void defaultColor(int r,int g,int b,int a){}
-        public void unsetDefaultColor(){}
+        public VertexConsumer setColor(int r,int g,int b,int a){return this;}
+        public VertexConsumer setUv(float u,float v){return this;}
+        public VertexConsumer setUv1(int u,int v){return this;}
+        public VertexConsumer setUv2(int u,int v){return this;}
+        public VertexConsumer setNormal(float x,float y,float z){return this;}
     }
     private final LinkedHashMap<String,Label> labels=new LinkedHashMap<>(64,.75f,true);
     private Object font;

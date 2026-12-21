@@ -4,12 +4,12 @@ import com.sora.splineroads.editor.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.NoopRenderer;
 import net.minecraft.world.InteractionHand;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.*;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.neoforge.client.event.*;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.Mod;
 
-@Mod.EventBusSubscriber(modid="splineroads",value=Dist.CLIENT)
+@net.neoforged.fml.common.EventBusSubscriber(modid="splineroads",value=Dist.CLIENT)
 public final class StreetDecorUseInput {
     @SubscribeEvent public static void use(InputEvent.InteractionKeyMappingTriggered event){
         var mc=Minecraft.getInstance();
@@ -23,7 +23,7 @@ public final class StreetDecorUseInput {
         var msg=EditorNetwork.message("useStreetDecor");msg.putUUID("Target",target.item().id);
         EditorNetwork.send(msg);event.setCanceled(true);event.setSwingHand(false);
     }
-    @Mod.EventBusSubscriber(modid="splineroads",value=Dist.CLIENT,bus=Mod.EventBusSubscriber.Bus.MOD)
+    @net.neoforged.fml.common.EventBusSubscriber(modid="splineroads",value=Dist.CLIENT,bus=net.neoforged.fml.common.EventBusSubscriber.Bus.MOD)
     public static final class Renderers {
         @SubscribeEvent public static void register(EntityRenderersEvent.RegisterRenderers event){
             event.registerEntityRenderer(StreetSeat.TYPE.get(),NoopRenderer::new);

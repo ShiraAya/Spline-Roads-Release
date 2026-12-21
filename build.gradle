@@ -1,21 +1,26 @@
 plugins {
     id 'java'
-    id 'net.minecraftforge.gradle' version '6.0.54'
+    id 'net.neoforged.moddev' version '2.0.151'
 }
 
 group = 'com.sora.splineroads'
-version = '3.1.0'
+version = '3.1.0-1.21.1-neoforge-beta'
 base { archivesName = 'splineroads' }
-java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
-    // The DH API archive also carries source files. Only compile project sources.
-    options.compilerArgs.add('-implicit:none')
+    options.compilerArgs += ['-implicit:none', '-Xmaxerrs', '2000']
 }
 
-minecraft {
-    accessTransformer = file('src/main/resources/META-INF/accesstransformer.cfg')
-    mappings channel: 'official', version: '1.20.1'
+neoForge {
+    version = '21.1.268'
+    runs {
+        client { client() }
+        server { server(); programArgument 'nogui' }
+    }
+    mods {
+        splineroads { sourceSet sourceSets.main }
+    }
 }
 
 repositories {
@@ -26,15 +31,16 @@ repositories {
 }
 
 dependencies {
-    minecraft 'net.minecraftforge:forge:1.20.1-47.4.20'
-    compileOnly 'maven.modrinth:distanthorizonsapi:TuyyGndu'
+    if (project.hasProperty('dhCompileJar')) compileOnly files(project.property('dhCompileJar'))
+    else compileOnly 'maven.modrinth:distanthorizonsapi:TuyyGndu'
     if (project.hasProperty('mtrCompileJar')) compileOnly files(project.property('mtrCompileJar'))
-    else compileOnly 'maven.modrinth:minecraft-transit-railway:R05lh1Ys'
+    else compileOnly 'maven.modrinth:minecraft-transit-railway:9SDO8rYc'
 }
 
 tasks.named('jar', Jar) {
     from('THIRD_PARTY_NOTICES.md') { into 'META-INF' }
     from('THIRD_PARTY_LICENSES') { into 'META-INF/licenses' }
     manifest { attributes 'Implementation-Version': project.version }
-    finalizedBy 'reobfJar'
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
 }

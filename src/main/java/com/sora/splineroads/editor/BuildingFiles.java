@@ -5,7 +5,7 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.zip.CRC32;
 import net.minecraft.nbt.*;
-import net.minecraftforge.fml.loading.FMLPaths;
+import net.neoforged.fml.loading.FMLPaths;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 /** SRB1, including files saved by Beta.3. Paths come only from this game instance. */

@@ -7,21 +7,20 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.storage.LevelResource;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.event.level.ChunkEvent;
-import net.minecraftforge.event.level.LevelEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.neoforge.event.level.ChunkEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.Mod;
 
 /** Forget old voxelized road silhouettes in previously visited DH terrain. Existing
  * chunks are offered once, as they become available. No world generation or block writes. */
-@Mod.EventBusSubscriber(modid="splineroads")
+@net.neoforged.fml.common.EventBusSubscriber(modid="splineroads")
 public final class LegacyDhTiles extends SavedData {
     private static final Map<ServerLevel,LegacyDhTiles> active=new WeakHashMap<>();
     private final Set<Long> remaining=new HashSet<>(),available=new LinkedHashSet<>();
     private static boolean dh(){return DhVersion.selected() == DhVersion.LEGACY;}
     private static LegacyDhTiles read(CompoundTag tag){var result=new LegacyDhTiles();for(long k:tag.getLongArray("Chunks"))result.remaining.add(k);return result;}
-    @Override public CompoundTag save(CompoundTag tag){tag.putLongArray("Chunks",remaining.stream().mapToLong(Long::longValue).toArray());return tag;}
+    @Override public CompoundTag save(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries){tag.putLongArray("Chunks",remaining.stream().mapToLong(Long::longValue).toArray());return tag;}
     private static LegacyDhTiles start(ServerLevel level){
         var data=new LegacyDhTiles();
         var folder=DimensionType.getStorageFolder(level.dimension(),level.getServer().getWorldPath(LevelResource.ROOT)).resolve("data");
@@ -32,11 +31,11 @@ public final class LegacyDhTiles extends SavedData {
         }
         data.setDirty();return data;
     }
-    @SubscribeEvent public static void tick(TickEvent.LevelTickEvent e){
-        if(e.phase!=TickEvent.Phase.END||!(e.level instanceof ServerLevel level)||!dh())return;
+    @SubscribeEvent public static void tick(net.neoforged.neoforge.event.tick.LevelTickEvent.Post e){
+        if(!(e.getLevel() instanceof ServerLevel level)||!dh())return;
         var state=active.get(level);
         if(state==null){
-            state=level.getDataStorage().computeIfAbsent(LegacyDhTiles::read,()->start(level),"splineroads_dh_vector_v1");
+            state=level.getDataStorage().computeIfAbsent(new SavedData.Factory<>(()->start(level),(data, registries) -> LegacyDhTiles.read(data)),"splineroads_dh_vector_v1");
             active.put(level,state);
             for(long k:state.remaining)if(level.getChunkSource().getChunkNow((int)k,(int)(k>>32))!=null)state.available.add(k);
         }

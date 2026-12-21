@@ -7,7 +7,7 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 import net.minecraft.nbt.*;
-import net.minecraftforge.fml.loading.FMLPaths;
+import net.neoforged.fml.loading.FMLPaths;
 
 final class RoadLibrary {
     record Entry(String name,CrossSection profile){
@@ -46,7 +46,7 @@ final class RoadLibrary {
     private static Path path(){return FMLPaths.CONFIGDIR.get().resolve("splineroads-editor-profile.nbt");}
     private static CompoundTag data() throws IOException{
         if(!Files.isRegularFile(path()))return new CompoundTag();
-        var saved=NbtIo.readCompressed(path().toFile());
+        var saved=NbtIo.readCompressed(path(),net.minecraft.nbt.NbtAccounter.unlimitedHeap());
         if(saved.contains("Bands")&&!saved.contains("Versions")){
             var legacy=saved.copy();legacy.putString("Name","自定义横截面");
             var list=new ListTag();list.add(legacy);saved=new CompoundTag();saved.put("Versions",list);
@@ -68,7 +68,7 @@ final class RoadLibrary {
     private static void write(CompoundTag tag)throws IOException{
         Path dest=path(),temp=Files.createTempFile(dest.getParent(),"sr-profile-",".tmp");
         try{
-            NbtIo.writeCompressed(tag,temp.toFile());
+            NbtIo.writeCompressed(tag,temp);
             try{Files.move(temp,dest,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
             catch(AtomicMoveNotSupportedException e){Files.move(temp,dest,StandardCopyOption.REPLACE_EXISTING);}
         }finally{Files.deleteIfExists(temp);}

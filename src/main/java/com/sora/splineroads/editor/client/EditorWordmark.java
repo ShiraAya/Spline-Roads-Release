@@ -8,7 +8,7 @@ import net.minecraft.resources.ResourceLocation;
 
 /** Use the supplied lettering's alpha on the dark header, without a backing rectangle. */
 final class EditorWordmark {
-    private static final ResourceLocation SOURCE=new ResourceLocation("splineroads","textures/gui/wordmark.png");
+    private static final ResourceLocation SOURCE=ResourceLocation.fromNamespaceAndPath("splineroads","textures/gui/wordmark.png");
     private static ResourceLocation white;
     private static boolean failed;
     static void draw(GuiGraphics graphics,int x,int y,int width,int height){

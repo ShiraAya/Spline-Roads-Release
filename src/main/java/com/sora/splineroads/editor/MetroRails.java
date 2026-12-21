@@ -70,11 +70,12 @@ final class MetroRails {
         double rise=Math.abs(q.getY()-p.getY());
         double radius=rise==0?0:Math.min(600,run*run/(10*rise));
         var shape=rise==0?Rail.Shape.QUADRATIC:Rail.Shape.TWO_RADII;
+        // MTR 4.1 adds a tilt profile. SR uses level rails with no banking.
         return switch(s.kind()){
-            case PLATFORM -> Rail.newPlatformRail(p,a,q,b,shape,radius,style,mode);
-            case TURNBACK -> Rail.newTurnBackRail(p,a,q,b,shape,radius,style,mode);
-            case ACCESS -> Rail.newRail(p,a,q,b,shape,radius,style,40,40,false,false,true,false,true,mode);
-            case MAIN -> Rail.newRail(p,a,q,b,shape,radius,style,80,0,false,false,true,false,true,mode);
+            case PLATFORM -> Rail.newPlatformRail(p,a,q,b,shape,radius,0L,0,0,0,0,0,0,0,0,0,0,0,style,mode);
+            case TURNBACK -> Rail.newTurnBackRail(p,a,q,b,shape,radius,0L,0,0,0,0,0,0,0,0,0,0,0,style,mode);
+            case ACCESS -> Rail.newRail(p,a,q,b,shape,radius,0L,0,0,0,0,0,0,0,0,0,0,0,style,40,40,false,false,true,false,true,mode);
+            case MAIN -> Rail.newRail(p,a,q,b,shape,radius,0L,0,0,0,0,0,0,0,0,0,0,0,style,80,0,false,false,true,false,true,mode);
         };
     }
     private void add(BlockPos p,Angle a,BlockPos q,Angle b,Kind kind,int station,int track){
@@ -93,8 +94,8 @@ final class MetroRails {
         var samples=new ArrayList<Vec3>(n+1);
         for(int i=0;i<=n;i++){
             var v=math.getPosition(length*i/n,reverse);
-            var sample=new Vec3(v.x,v.y,v.z);
-            if(!Double.isFinite(v.x+v.y+v.z)||i>0&&sample.distanceTo(samples.get(i-1))>.75)
+            var sample=new Vec3(v.x(),v.y(),v.z());
+            if(!Double.isFinite(v.x()+v.y()+v.z())||i>0&&sample.distanceTo(samples.get(i-1))>.75)
                 throw new IllegalArgumentException("MTR 轨道不连续，请调整站位 · "+p.toShortString());
             samples.add(sample);
         }

@@ -22,14 +22,13 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtUtils;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.event.TickEvent.ClientTickEvent;
-import net.minecraftforge.event.TickEvent.Phase;
-import net.minecraftforge.event.TickEvent.RenderTickEvent;
-import net.minecraftforge.event.level.LevelEvent.Unload;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.ModList;
-import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
+import net.neoforged.neoforge.event.level.LevelEvent.Unload;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModList;
+import net.neoforged.fml.common.EventBusSubscriber;
 
 @EventBusSubscriber(modid = "splineroads", value = Dist.CLIENT)
 public final class ClientRoadMaps {
@@ -79,8 +78,8 @@ public final class ClientRoadMaps {
    }
 
    @SubscribeEvent
-   public static void frame(RenderTickEvent event) {
-      if (event.phase == Phase.START) {
+   public static void frame(RenderFrameEvent.Pre event) {
+      {
          if (DhVersion.selected() == DhVersion.CURRENT) {
             Dh34RoadPass.beginFrame();
          } else if (DhVersion.selected() == DhVersion.LEGACY) {
@@ -90,8 +89,8 @@ public final class ClientRoadMaps {
    }
 
    @SubscribeEvent
-   public static void tick(ClientTickEvent event) {
-      if (event.phase == Phase.END) {
+   public static void tick(ClientTickEvent.Post event) {
+      {
          Minecraft mc = Minecraft.getInstance();
          if (mc.level != level) {
             reset();

@@ -67,7 +67,7 @@ final class SignalMesh {
         for(var face:cache.computeIfAbsent(head,SignalMesh::build).frame()){
             var points=face.points();
             for(int i=1;i+1<points.size();i++)for(var p:List.of(points.get(0),points.get(i),points.get(i+1),points.get(i+1)))
-                v.vertex(m,(float)p.x(),(float)p.y(),(float)p.z()).color(119,212,255,112).endVertex();
+                v.addVertex(m,(float)p.x(),(float)p.y(),(float)p.z()).setColor(119,212,255,112);
         }
     }
     /** Installed heads own their buffers until their road is replaced or its resources are reloaded. */
@@ -157,9 +157,9 @@ final class SignalMesh {
                 for(int corner=0;corner<4;corner++){
                     var p=points.get(corner==0?0:corner==1?j:j+1);
                     float u=(float)(dominant==0?p.z()-a.z():p.x()-a.x()),vCoord=(float)(dominant==1?p.z()-a.z():p.y()-a.y());
-                    v.vertex(m,(float)(p.x()-origin.x()),(float)(p.y()-origin.y()),(float)(p.z()-origin.z())).color(red,green,blue,255)
-                            .uv(u,vCoord).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(face.emissive()?LightTexture.FULL_BRIGHT:ambient)
-                            .normal(normal.x,normal.y,normal.z).endVertex();
+                    v.addVertex(m,(float)(p.x()-origin.x()),(float)(p.y()-origin.y()),(float)(p.z()-origin.z())).setColor(red,green,blue,255)
+                            .setUv(u,vCoord).setOverlay(OverlayTexture.NO_OVERLAY).setLight(face.emissive()?LightTexture.FULL_BRIGHT:ambient)
+                            .setNormal(normal.x,normal.y,normal.z);
                 }
             }
         }

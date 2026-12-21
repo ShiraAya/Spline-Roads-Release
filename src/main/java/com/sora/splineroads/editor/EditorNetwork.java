@@ -2,47 +2,30 @@ package com.sora.splineroads.editor;
 
 import com.sora.splineroads.editor.LatestPreviewWork.Ticket;
 import com.sora.splineroads.editor.client.CityEditor;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Supplier;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkDirection;
-import net.minecraftforge.network.NetworkRegistry;
-import net.minecraftforge.network.PacketDistributor;
-import net.minecraftforge.network.NetworkEvent.Context;
-import net.minecraftforge.network.simple.SimpleChannel;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
+import net.neoforged.neoforge.network.registration.HandlerThread;
 
 public final class EditorNetwork {
    private static final LatestPreviewWork PREVIEWS = new LatestPreviewWork();
-   private static final String VERSION = "3-dev-33";
+   private static final String VERSION = "3.1.0-neo-1";
    static final int COMMAND_LIMIT = 262144;
-   private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
-      new ResourceLocation("splineroads", "editor"), () -> "3-dev-33", "3-dev-33"::equals, "3-dev-33"::equals
-   );
 
-   public static void register() {
-      CHANNEL.registerMessage(
-         0,
-         EditorNetwork.Command.class,
-         (m, b) -> b.writeNbt(m.data()),
-         b -> new EditorNetwork.Command(read(b, 262144)),
-         EditorNetwork::command,
-         Optional.of(NetworkDirection.PLAY_TO_SERVER)
-      );
-      CHANNEL.registerMessage(
-         1,
-         EditorNetwork.Reply.class,
-         (m, b) -> b.writeNbt(m.data()),
-         b -> new EditorNetwork.Reply(read(b, 1000000)),
-         EditorNetwork::reply,
-         Optional.of(NetworkDirection.PLAY_TO_CLIENT)
-      );
+   public static void register(RegisterPayloadHandlersEvent event) {
+      var channel = event.registrar(VERSION).executesOn(HandlerThread.NETWORK);
+      channel.playToServer(Command.TYPE, StreamCodec.of(
+         (b, m) -> b.writeNbt(m.data()), b -> new Command(read(b, COMMAND_LIMIT))), EditorNetwork::command);
+      channel.playToClient(Reply.TYPE, StreamCodec.of(
+         (b, m) -> b.writeNbt(m.data()), b -> new Reply(read(b, 1000000))), EditorNetwork::reply);
    }
 
    private static CompoundTag read(FriendlyByteBuf buf, int limit) {
@@ -58,9 +41,8 @@ public final class EditorNetwork {
       }
    }
 
-   private static void command(EditorNetwork.Command command, Supplier<Context> source) {
-      Context ctx = source.get();
-      ServerPlayer sender = ctx.getSender();
+   private static void command(EditorNetwork.Command command, IPayloadContext ctx) {
+      ServerPlayer sender = (ServerPlayer)ctx.player();
       CompoundTag input = command.data();
       Ticket preview = null;
       if (sender != null) {
@@ -80,7 +62,7 @@ public final class EditorNetwork {
 
       Ticket ticket = preview;
       ctx.enqueueWork(() -> {
-         ServerPlayer p = ctx.getSender();
+         ServerPlayer p = (ServerPlayer)ctx.player();
          if (p != null) {
             if (ticket == null) {
                EditorServer.handle(p, input);
@@ -89,7 +71,6 @@ public final class EditorNetwork {
             }
          }
       });
-      ctx.setPacketHandled(true);
    }
 
    static void forgetPreviews(UUID owner) {
@@ -100,10 +81,8 @@ public final class EditorNetwork {
       PREVIEWS.clear();
    }
 
-   private static void reply(EditorNetwork.Reply reply, Supplier<Context> source) {
-      Context ctx = source.get();
-      ctx.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> CityEditor.receive(reply.data())));
-      ctx.setPacketHandled(true);
+   private static void reply(EditorNetwork.Reply reply, IPayloadContext ctx) {
+      ctx.enqueueWork(() -> CityEditor.receive(reply.data()));
    }
 
    public static CompoundTag message(String action) {
@@ -113,22 +92,26 @@ public final class EditorNetwork {
    }
 
    public static void send(CompoundTag t) {
-      CHANNEL.sendToServer(new EditorNetwork.Command(t));
+      PacketDistributor.sendToServer(new EditorNetwork.Command(t.copy()));
    }
 
    public static void tell(ServerPlayer player, CompoundTag t) {
       if (t.getBoolean("CustomPending")) return;
       t = t.copy();
       t.putString("Dimension", player.level().dimension().location().toString());
-      PreviewTransfer.send(t, packet -> CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new EditorNetwork.Reply(packet)));
+      PreviewTransfer.send(t, packet -> PacketDistributor.sendToPlayer(player, new EditorNetwork.Reply(packet.copy())));
    }
 
    private EditorNetwork() {
    }
 
-   private record Command(CompoundTag data) {
+   private record Command(CompoundTag data) implements CustomPacketPayload {
+      static final Type<Command> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("splineroads","editor_command"));
+      @Override public Type<Command> type() { return TYPE; }
    }
 
-   private record Reply(CompoundTag data) {
+   private record Reply(CompoundTag data) implements CustomPacketPayload {
+      static final Type<Reply> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("splineroads","editor_reply"));
+      @Override public Type<Reply> type() { return TYPE; }
    }
 }
