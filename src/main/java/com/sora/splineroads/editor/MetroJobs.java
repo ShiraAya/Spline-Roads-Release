@@ -48,7 +48,6 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
-import net.minecraftforge.fml.ModList;
 import org.slf4j.Logger;
 
 final class MetroJobs {
@@ -281,7 +280,7 @@ final class MetroJobs {
 
    private static void requireMtr() {
       if (!MetroBridge.available()) {
-         throw new IllegalArgumentException("地铁工具需要 MTR 4.0.5（Forge 1.20.1）");
+         throw new IllegalArgumentException("地铁工具需要 MTR 4.0.5（Fabric 1.20.1）");
       }
    }
 
@@ -344,7 +343,7 @@ final class MetroJobs {
    void preview(ServerPlayer player, CompoundTag input) {
       this.cancel(player);
       MetroPlan.Request request = this.resolve(MetroPlan.Request.read(input.getCompound("Metro")));
-      if (request.mode() != MetroPlan.Mode.SINGLE || ModList.get().isLoaded("mtr")) {
+      if (request.mode() != MetroPlan.Mode.SINGLE || net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("mtr")) {
          requireMtr();
       }
 
@@ -1236,7 +1235,7 @@ final class MetroJobs {
          CompletableFuture<MetroPlan.Origin> origin = input.mode() == MetroPlan.Mode.EXTEND
             ? MetroBridge.origin(level, input)
             : CompletableFuture.completedFuture(null);
-         boolean markers = !ModList.get().isLoaded("mtr");
+         boolean markers = !net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("mtr");
          this.geometry = angle.thenCombineAsync(
             origin, (value, base) -> MetroJobs.shape(snapshot.fit(), value, this.owner, this.id, base, markers), MetroJobs.WORK
          );

@@ -37,7 +37,7 @@ final class SurfaceBlockTool {
         String material=fromRegistry()?(SurfaceDecorations.registered(registryId)?registryId:""):SurfaceDecorations.material(mc.player.getMainHandItem());long tick=mc.level.getGameTime();
         if(tick==lastTick&&eye.equals(lastEye)&&ray.equals(lastRay)&&material.equals(lastMaterial))return;
         lastTick=tick;lastEye=eye;lastRay=ray;lastMaterial=material;
-        double range=mc.player.isCreative()?510:mc.player.getBlockReach();
+        double range=mc.player.isCreative()?510:(mc.player.isCreative()?5.0:4.5);
         var hit=FacilitySurface.pointing(mc.level,eye,ray,range,mc.getCameraEntity());
         target=null;preview=null;contact=seat=null;
         if(removing){

@@ -4,29 +4,18 @@ import com.sora.splineroads.editor.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.NoopRenderer;
 import net.minecraft.world.InteractionHand;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.*;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
 
-@Mod.EventBusSubscriber(modid="splineroads",value=Dist.CLIENT)
 public final class StreetDecorUseInput {
-    @SubscribeEvent public static void use(InputEvent.InteractionKeyMappingTriggered event){
+    public static boolean use(){
         var mc=Minecraft.getInstance();
-        if(!event.isUseItem()||event.getHand()!=InteractionHand.MAIN_HAND||mc.screen!=null||mc.player==null)return;
+        if(mc.screen!=null||mc.player==null)return false;
         var target=StreetDecorInteraction.target(mc.player);
         if(target==null){
-            var gate=TollGates.pick(mc.player);if(gate==null)return;
+            var gate=TollGates.pick(mc.player);if(gate==null)return false;
             var packet=EditorNetwork.message("useTollGate");packet.putUUID("Target",gate);
-            EditorNetwork.send(packet);event.setCanceled(true);event.setSwingHand(false);return;
+            EditorNetwork.send(packet);return true;
         }
         var msg=EditorNetwork.message("useStreetDecor");msg.putUUID("Target",target.item().id);
-        EditorNetwork.send(msg);event.setCanceled(true);event.setSwingHand(false);
-    }
-    @Mod.EventBusSubscriber(modid="splineroads",value=Dist.CLIENT,bus=Mod.EventBusSubscriber.Bus.MOD)
-    public static final class Renderers {
-        @SubscribeEvent public static void register(EntityRenderersEvent.RegisterRenderers event){
-            event.registerEntityRenderer(StreetSeat.TYPE.get(),NoopRenderer::new);
-        }
+        EditorNetwork.send(msg);return true;
     }
 }

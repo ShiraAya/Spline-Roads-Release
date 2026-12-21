@@ -7,7 +7,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraftforge.client.model.data.ModelData;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.culling.Frustum;
@@ -142,8 +141,7 @@ final class StreetDecorRender {
             try{
                 if(!state.getFluidState().isEmpty()){view.renderFluid(pose.last(),buffers);baked=true;}
                 if(state.getRenderShape()==RenderShape.MODEL){
-                    var data=renderer.getBlockModel(state).getModelData(view,pos,state,entity==null?ModelData.EMPTY:entity.getModelData());
-                    renderer.renderSingleBlock(state,pose,buffers,light,overlay,data,null);baked=true;
+                    renderer.renderSingleBlock(state,pose,buffers,light,overlay);baked=true;
                 }
                 if(entity!=null){
                     var custom=mc.getBlockEntityRenderDispatcher().getRenderer(entity);

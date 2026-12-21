@@ -21,8 +21,8 @@ final class PavementMaterial extends RenderStateShard {
     }
     private static ShaderInstance worldAsphalt;
     private static final ShaderStateShard asphaltShader=new ShaderStateShard(()->worldAsphalt!=null?worldAsphalt:GameRenderer.getRendertypeEntityCutoutNoCullShader());
-    static void registerShader(net.minecraftforge.client.event.RegisterShadersEvent event)throws java.io.IOException{
-        event.registerShader(new ShaderInstance(event.getResourceProvider(),new ResourceLocation("splineroads","road_world_asphalt"),DefaultVertexFormat.NEW_ENTITY),shader->worldAsphalt=shader);
+    static void registerShader(net.fabricmc.fabric.api.client.rendering.v1.CoreShaderRegistrationCallback.RegistrationContext event)throws java.io.IOException{
+        event.register(new ResourceLocation("splineroads","road_world_asphalt"),DefaultVertexFormat.NEW_ENTITY,shader->worldAsphalt=shader);
     }
     private static AbstractTexture filtered;
     private static int filteredId;

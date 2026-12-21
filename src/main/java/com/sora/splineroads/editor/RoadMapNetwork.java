@@ -31,14 +31,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraftforge.event.TickEvent.Phase;
-import net.minecraftforge.event.TickEvent.PlayerTickEvent;
-import net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent;
-import net.minecraftforge.event.server.ServerStoppingEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
 
-@EventBusSubscriber(modid = "splineroads")
 public final class RoadMapNetwork {
    private static final String HELLO = "roadMapHello";
    private static final String WANT = "roadMapWant";
@@ -235,9 +228,8 @@ public final class RoadMapNetwork {
       }
    }
 
-   @SubscribeEvent
-   public static void tick(PlayerTickEvent e) {
-      if (e.phase == Phase.END && e.player instanceof ServerPlayer p) {
+   public static void tick(ServerPlayer p) {
+      {
          RoadMapNetwork.View view = views.get(p.getUUID());
          if (view != null && view.level == p.serverLevel()) {
             GraphStorage store = GraphStorage.in(view.level);
@@ -287,13 +279,11 @@ public final class RoadMapNetwork {
       }
    }
 
-   @SubscribeEvent
-   public static void logout(PlayerLoggedOutEvent e) {
-      views.remove(e.getEntity().getUUID());
+   public static void logout(ServerPlayer p) {
+      views.remove(p.getUUID());
    }
 
-   @SubscribeEvent
-   public static void stop(ServerStoppingEvent e) {
+   public static void stop() {
       views.clear();
       manifests.clear();
    }

@@ -22,7 +22,7 @@ public final class EditorTerrainView {
         return cameraMinusSectionY > 0 && owner == renderer ? 0 : cameraMinusSectionY;
     }
 
-    /** AFTER_SKY runs immediately before vanilla terrain setup in Forge 1.20.1. */
+    /** AFTER_SKY runs immediately before vanilla terrain setup in Fabric 1.20.1. */
     static void beforeTerrain(Minecraft mc,Camera camera){
         releaseIfClosed(mc);
         if(!(mc.screen instanceof EditorScreen)||mc.level==null||mc.player==null)return;

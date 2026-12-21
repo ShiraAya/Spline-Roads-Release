@@ -15,13 +15,10 @@ import net.minecraft.core.*;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraftforge.client.model.BakedModelWrapper;
-import net.minecraftforge.client.model.data.*;
 
 /** Road blocks and slabs use the road mesh's four-block world UVs and asphalt tint. */
-@net.minecraftforge.fml.common.Mod.EventBusSubscriber(modid="splineroads",value=net.minecraftforge.api.distmarker.Dist.CLIENT,bus=net.minecraftforge.fml.common.Mod.EventBusSubscriber.Bus.MOD)
-final class RoadAsphaltModel extends BakedModelWrapper<BakedModel> {
-  private static final ResourceLocation PAINT=ResourceLocation.fromNamespaceAndPath("forge","white");
+final class RoadAsphaltModel extends RoadBlockDelegate {
+  private static final ResourceLocation PAINT=new ResourceLocation("splineroads","block/sr_white");
   private static final int PAINT_ABGR=Integer.reverseBytes((RoadPaint.WHITE_COLOR<<8)|255);
   // Publish only complete immutable snapshots to chunk meshing workers.
   // A pad may arrive after the vanilla chunk, including on world re-entry.
@@ -50,17 +47,30 @@ final class RoadAsphaltModel extends BakedModelWrapper<BakedModel> {
     }
     return null;
   }
-  static final ModelProperty<BlockPos> POSITION=new ModelProperty<>();
-  @net.minecraftforge.eventbus.api.SubscribeEvent public static void register(net.minecraftforge.client.event.ModelEvent.ModifyBakingResult event){
-    event.getModels().replaceAll((key,model)->key.getNamespace().equals("splineroads")
-        && (key.getPath().equals("road_block")||key.getPath().equals("road_slab")||key.getPath().equals("parking_stripe")||key.getPath().equals("parking_floor"))?new RoadAsphaltModel(model):model);
+  static void register(){
+    net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin.register(ctx ->
+        ctx.modifyModelAfterBake().register((model,context) -> {
+          var key=context.id();
+          if(key==null || model==null || !key.getNamespace().equals("splineroads"))return model;
+          return switch(key.getPath()){
+            case "road_block","road_slab","parking_stripe","parking_floor" -> new RoadAsphaltModel(model);
+            default -> model;
+          };
+        }));
   }
-  RoadAsphaltModel(BakedModel original){super(original);}
-  @Override public ModelData getModelData(BlockAndTintGetter level,BlockPos pos,BlockState state,ModelData input){
-    return super.getModelData(level,pos,state,input).derive().with(POSITION,pos.immutable()).build();
+  RoadAsphaltModel(BakedModel original){wrapped=original;}
+  @Override public boolean isVanillaAdapter(){return false;}
+  @Override public void emitBlockQuads(BlockAndTintGetter level,BlockState state,BlockPos pos,
+      java.util.function.Supplier<RandomSource> random,net.fabricmc.fabric.api.renderer.v1.render.RenderContext context){
+    // Keep each meshing task's position local, including asynchronous chunk rebuilds.
+    context.bakedModelConsumer().accept(new RoadBlockDelegate(){
+      {wrapped=RoadAsphaltModel.this.wrapped;}
+      @Override public List<BakedQuad> getQuads(BlockState block,Direction side,RandomSource source){
+        return positioned(super.getQuads(block,side,source),state,pos);
+      }
+    });
   }
-  @Override public List<BakedQuad> getQuads(BlockState state,Direction side,RandomSource random,ModelData data,RenderType layer){
-    var quads=super.getQuads(state,side,random,data,layer);var pos=data.get(POSITION);
+  private static List<BakedQuad> positioned(List<BakedQuad> quads,BlockState state,BlockPos pos){
     if(pos==null||quads.isEmpty())return quads;
     TextureAtlasSprite finish=null;
     if(state!=null&&state.getBlock() instanceof ParkingFloor){
@@ -97,4 +107,18 @@ final class RoadAsphaltModel extends BakedModelWrapper<BakedModel> {
       result.add(new BakedQuad(vertices,q.getTintIndex(),q.getDirection(),sprite,q.isShade()));
     }return List.copyOf(result);
   }
+}
+
+/** Keep the inventory model and vanilla consumers delegated to the original bake. */
+abstract class RoadBlockDelegate extends net.fabricmc.fabric.api.renderer.v1.model.ForwardingBakedModel {
+  @Override public List<BakedQuad> getQuads(BlockState state,Direction face,RandomSource random){
+    return wrapped.getQuads(state,face,random);
+  }
+  @Override public boolean useAmbientOcclusion(){return wrapped.useAmbientOcclusion();}
+  @Override public boolean isGui3d(){return wrapped.isGui3d();}
+  @Override public boolean usesBlockLight(){return wrapped.usesBlockLight();}
+  @Override public boolean isCustomRenderer(){return wrapped.isCustomRenderer();}
+  @Override public TextureAtlasSprite getParticleIcon(){return wrapped.getParticleIcon();}
+  @Override public net.minecraft.client.renderer.block.model.ItemTransforms getTransforms(){return wrapped.getTransforms();}
+  @Override public net.minecraft.client.renderer.block.model.ItemOverrides getOverrides(){return wrapped.getOverrides();}
 }

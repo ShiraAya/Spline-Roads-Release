@@ -7,6 +7,8 @@
 - **Gradle Wrapper (Apache License 2.0).** See the [Gradle license](THIRD_PARTY_LICENSES/Gradle-LICENSE.txt).
 - **Minecraft, Forge and MTR.** These dependencies are obtained separately and retain their respective terms. Vanilla textures referenced by the mod are loaded from Minecraft at runtime.
 
+- **Fabric Loader, Fabric API and Fabric Loom.** Separate runtime and development dependencies. Their individual licenses continue to apply.
+
 ## Bus lane pavement lettering
 
 The BUS LANE marking uses the lettering in Figure 9-4, diagram 1048, of the UK Department for Transport’s *Traffic Signs Manual, Chapter 3* (2019), printed page 93. Contains public sector information licensed under the Open Government Licence v3.0. © Crown copyright. [Source drawing](https://assets.publishing.service.gov.uk/media/5c78f895e5274a0ebfec719b/traffic-signs-manual-chapter-03.pdf#page=95) · [Licence](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/)

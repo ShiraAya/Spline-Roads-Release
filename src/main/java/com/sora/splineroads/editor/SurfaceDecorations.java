@@ -121,7 +121,7 @@ public final class SurfaceDecorations {
     private static void checkReach(ServerPlayer p,Point3 at){
         if(p.isCreative())return;
         var target=new Vec3(at.x(),at.y(),at.z());var eye=p.getEyePosition();double d=eye.distanceTo(target);
-        if(d>p.getBlockReach()+.01)throw new IllegalArgumentException("装饰超出交互距离");
+        if(d>(p.isCreative()?5.0:4.5)+.01)throw new IllegalArgumentException("装饰超出交互距离");
         if(d>.001){
             var hit=FacilitySurface.pointing(p.level(),eye,target.subtract(eye).normalize(),d,p);
             if(hit!=null&&eye.distanceTo(hit)<d-.03)throw new IllegalArgumentException("装饰被其他表面遮挡");

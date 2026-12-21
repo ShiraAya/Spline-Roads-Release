@@ -14,7 +14,6 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
-import net.minecraftforge.client.model.pipeline.VertexConsumerWrapper;
 
 /** Read-only render view of the captured cell, including its own fluid and model data. */
 record DecorBlockView(ClientLevel level,BlockPos pos,BlockState state,BlockEntity entity) implements BlockAndTintGetter {
@@ -31,7 +30,15 @@ record DecorBlockView(ClientLevel level,BlockPos pos,BlockState state,BlockEntit
         var fluid=state.getFluidState();
         var target=buffers.getBuffer(ItemBlockRenderTypes.getRenderLayer(fluid));
         // LiquidBlockRenderer emits chunk-local positions. Move the same vertices into the facility pose.
-        var vertices=new VertexConsumerWrapper(target){
+        var vertices=new VertexConsumer(){
+            private final VertexConsumer parent=target;
+            @Override public VertexConsumer color(int r,int g,int b,int a){parent.color(r,g,b,a);return this;}
+            @Override public VertexConsumer uv(float u,float v){parent.uv(u,v);return this;}
+            @Override public VertexConsumer overlayCoords(int u,int v){parent.overlayCoords(u,v);return this;}
+            @Override public VertexConsumer uv2(int u,int v){parent.uv2(u,v);return this;}
+            @Override public void endVertex(){parent.endVertex();}
+            @Override public void defaultColor(int r,int g,int b,int a){parent.defaultColor(r,g,b,a);}
+            @Override public void unsetDefaultColor(){parent.unsetDefaultColor();}
             @Override public VertexConsumer vertex(double x,double y,double z){
                 parent.vertex(pose.pose(),(float)(x-(pos.getX()&15)),(float)(y-(pos.getY()&15)),(float)(z-(pos.getZ()&15)));
                 return this;

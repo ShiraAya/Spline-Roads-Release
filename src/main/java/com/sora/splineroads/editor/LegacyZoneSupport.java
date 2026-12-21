@@ -35,7 +35,6 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.minecraftforge.common.capabilities.ForgeCapabilities;
 
 /** Read-only support verification of pre-Beta.4 history (old ground hash). */
 final class LegacyZoneSupport {
@@ -390,7 +389,7 @@ final class LegacyZoneSupport {
             }
 
             BlockEntity entity = state.hasBlockEntity() ? level.getBlockEntity(probe) : null;
-            if (!(entity instanceof Container) && (entity == null || !entity.getCapability(ForgeCapabilities.ITEM_HANDLER).isPresent())) {
+            if (!(entity instanceof Container) && (entity == null || net.fabricmc.fabric.api.transfer.v1.item.ItemStorage.SIDED.find(entity.getLevel(),entity.getBlockPos(),null)==null)) {
                VoxelShape shape = state.getCollisionShape(level, probe);
                if (shape.isEmpty()) {
                   throw obstacle(store, probe, state, state.getFluidState().isEmpty() ? "地基附着物" : "地基积液");

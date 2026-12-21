@@ -5,7 +5,6 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.zip.CRC32;
 import net.minecraft.nbt.*;
-import net.minecraftforge.fml.loading.FMLPaths;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 /** SRB1, including files saved by Beta.3. Paths come only from this game instance. */
@@ -15,7 +14,7 @@ final class BuildingFiles {
     private BuildingFiles(){}
 
     static Path directory()throws IOException{
-        Path root=FMLPaths.GAMEDIR.get().resolve("sr_buildings");
+        Path root=net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir().resolve("sr_buildings");
         try{Files.createDirectory(root);}catch(FileAlreadyExistsException exists){/* verify below */}
         if(!Files.isDirectory(root,NOFOLLOW_LINKS))throw new IOException("Invalid SR building folder");
         return root;

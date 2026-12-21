@@ -7,7 +7,7 @@ import net.minecraft.network.chat.Component;
 
 /** Design book v0.4 UI 01. Coordinates use a 506-unit-high canvas independent of GUI scale. */
 final class EditorStyle {
-    private static final net.minecraft.resources.ResourceLocation FONT=net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("splineroads","editor");
+    private static final net.minecraft.resources.ResourceLocation FONT=new net.minecraft.resources.ResourceLocation("splineroads","editor");
     private static final class Typeface {
         static final net.minecraft.client.gui.Font INSTANCE = new net.minecraft.client.gui.Font(
             id -> Minecraft.getInstance().font.getFontSet(id.equals(net.minecraft.network.chat.Style.DEFAULT_FONT)?FONT:id), false);

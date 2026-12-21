@@ -9,16 +9,14 @@ import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.entity.*;
 import net.minecraft.world.level.block.state.*;
 import net.minecraft.world.phys.shapes.*;
-import net.minecraftforge.eventbus.api.IEventBus;
-import net.minecraftforge.registries.*;
 
 /** Native chunk blocks, with the sampled surface stored once when the road is built. */
 public final class RoadCollisionBlocks {
-    private static final DeferredRegister<Block> BLOCKS=DeferredRegister.create(ForgeRegistries.BLOCKS,SplineRoads.ID);
-    private static final DeferredRegister<BlockEntityType<?>> ENTITIES=DeferredRegister.create(ForgeRegistries.BLOCK_ENTITY_TYPES,SplineRoads.ID);
-    public static final RegistryObject<Block> FLAT=BLOCKS.register("deck_plate",()->new Plate(false));
-    public static final RegistryObject<Block> SHAPED=BLOCKS.register("deck_shape",Shaped::new);
-    public static final RegistryObject<Block> DRY_LINING=BLOCKS.register("dry_lining",DryLining::new);
+    public static final net.minecraft.world.level.block.state.properties.IntegerProperty SLICE=net.minecraft.world.level.block.state.properties.IntegerProperty.create("slice",0,20);
+
+    public static final java.util.function.Supplier<Block> FLAT=SplineRoads.add(net.minecraft.core.registries.BuiltInRegistries.BLOCK,"deck_plate",()->new Plate(false));
+    public static final java.util.function.Supplier<Block> SHAPED=SplineRoads.add(net.minecraft.core.registries.BuiltInRegistries.BLOCK,"deck_shape",Shaped::new);
+    public static final java.util.function.Supplier<Block> DRY_LINING=SplineRoads.add(net.minecraft.core.registries.BuiltInRegistries.BLOCK,"dry_lining",DryLining::new);
     // The visible wall is a continuous mesh. Seal just the wet/dry interface in vanilla fluid simulation.
     private interface Dry extends LiquidBlockContainer {
         @Override default boolean canPlaceLiquid(BlockGetter level,BlockPos pos,BlockState state,net.minecraft.world.level.material.Fluid fluid){return false;}
@@ -29,8 +27,7 @@ public final class RoadCollisionBlocks {
         @Override public VoxelShape getShape(BlockState state,BlockGetter view,BlockPos pos,CollisionContext context){return Shapes.empty();}
         @Override public RenderShape getRenderShape(BlockState state){return RenderShape.INVISIBLE;}
     }
-    public static final RegistryObject<BlockEntityType<Cell>> TYPE=ENTITIES.register("deck_shape",()->BlockEntityType.Builder.of(Cell::new,SHAPED.get()).build(null));
-    public static final net.minecraft.world.level.block.state.properties.IntegerProperty SLICE=net.minecraft.world.level.block.state.properties.IntegerProperty.create("slice",0,20);
+    public static final java.util.function.Supplier<BlockEntityType<Cell>> TYPE=SplineRoads.add(net.minecraft.core.registries.BuiltInRegistries.BLOCK_ENTITY_TYPE,"deck_shape",()->net.fabricmc.fabric.api.object.builder.v1.block.entity.FabricBlockEntityTypeBuilder.create(Cell::new,SHAPED.get()).build());
     private static final VoxelShape[] FLATS=new VoxelShape[21];
     static {
         for(int i=0;i<FLATS.length;i++){
@@ -45,7 +42,7 @@ public final class RoadCollisionBlocks {
         }
         return null;
     }
-    static void register(IEventBus bus){BLOCKS.register(bus);ENTITIES.register(bus);}
+    static void register(){}
     public static boolean isDeck(BlockState state){return state.getBlock() instanceof Plate;}
     public static BlockState terrain(BlockGetter view,BlockPos pos){
         var state=view.getBlockState(pos);return isDeck(state)?Blocks.AIR.defaultBlockState():state;

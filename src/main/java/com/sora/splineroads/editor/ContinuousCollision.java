@@ -64,16 +64,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.HitResult.Type;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.minecraftforge.event.entity.EntityJoinLevelEvent;
-import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
-import net.minecraftforge.event.level.ChunkEvent;
-import net.minecraftforge.event.level.ChunkEvent.Load;
-import net.minecraftforge.event.level.LevelEvent.Unload;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.ModList;
-import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
 
-@EventBusSubscriber(modid = "splineroads")
 public final class ContinuousCollision {
    private static final double SKIN = 1.0E-5;
    private static final Map<Level, SpatialRoads> active = Collections.synchronizedMap(new WeakHashMap<>());
@@ -116,7 +107,7 @@ public final class ContinuousCollision {
          previous.close();
       }
 
-      if (index.vehicles == null && ModList.get().isLoaded("vettura")) {
+      if (index.vehicles == null && net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("vettura")) {
          index.initializeVehicles();
       }
    }
@@ -132,19 +123,16 @@ public final class ContinuousCollision {
       }
    }
 
-   @SubscribeEvent
-   public static void vehicleJoined(EntityJoinLevelEvent event) {
-      Entity entity = event.getEntity();
+   public static void vehicleJoined(Entity entity, Level world) {
       if ("vettura".equals(BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).getNamespace())) {
-         vehiclesInLevel.computeIfAbsent(event.getLevel(), k -> Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()))).add(entity);
+         vehiclesInLevel.computeIfAbsent(world, k -> Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()))).add(entity);
       }
    }
 
-   @SubscribeEvent
-   public static void vehicleLeft(EntityLeaveLevelEvent event) {
-      Set<Entity> set = vehiclesInLevel.get(event.getLevel());
+   public static void vehicleLeft(Entity entity, Level world) {
+      Set<Entity> set = vehiclesInLevel.get(world);
       if (set != null) {
-         set.remove(event.getEntity());
+         set.remove(entity);
       }
    }
 
@@ -155,7 +143,7 @@ public final class ContinuousCollision {
    static void prepareVehicles(Level level, boolean finishAll) {
       SpatialRoads index = active.get(level);
       if (index != null) {
-         if (index.vehicles == null && ModList.get().isLoaded("vettura")) {
+         if (index.vehicles == null && net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("vettura")) {
             index.initializeVehicles();
          }
 
@@ -167,7 +155,7 @@ public final class ContinuousCollision {
 
    public static void clientSurface(Level level, RoadGraph.Segment s) {
       SpatialRoads index = active.computeIfAbsent(level, k -> new SpatialRoads(true));
-      if (index.vehicles == null && ModList.get().isLoaded("vettura")) {
+      if (index.vehicles == null && net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("vettura")) {
          index.initializeVehicles();
       }
 
@@ -182,7 +170,7 @@ public final class ContinuousCollision {
          previous.close();
       }
 
-      if (prepared.vehicles == null && ModList.get().isLoaded("vettura")) {
+      if (prepared.vehicles == null && net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("vettura")) {
          prepared.initializeVehicles();
       }
    }
@@ -197,9 +185,8 @@ public final class ContinuousCollision {
       return index == null ? null : index.preparedSurface(id);
    }
 
-   @SubscribeEvent
-   public static void levelUnloaded(Unload event) {
-      if (event.getLevel() instanceof Level level) {
+   public static void levelUnloaded(Level level) {
+      {
          SpatialRoads index = active.remove(level);
          if (index != null) {
             index.close();
@@ -273,31 +260,21 @@ public final class ContinuousCollision {
       }
    }
 
-   @SubscribeEvent
-   public static void loaded(Load event) {
-      changedChunk(event);
-   }
-
-   @SubscribeEvent
-   public static void unloaded(net.minecraftforge.event.level.ChunkEvent.Unload event) {
-      changedChunk(event);
-   }
-
-   private static void changedChunk(ChunkEvent event) {
-      if (event.getLevel() instanceof Level level) {
+   public static void changedChunk(Level level,net.minecraft.world.level.chunk.LevelChunk source) {
+      {
          ConcurrentMap<Long, Long> keys = watched.get(level);
          if (keys != null) {
-            keys.remove(event.getChunk().getPos().toLong());
+            keys.remove(source.getPos().toLong());
          }
 
          if (level.isClientSide) {
-            ChunkPos pos = event.getChunk().getPos();
+            ChunkPos pos = source.getPos();
             CityEditor.chunkAvailabilityChanged(pos.x, pos.z);
          }
 
          SpatialRoads index = active.get(level);
          if (index != null) {
-            long chunk = event.getChunk().getPos().toLong();
+            long chunk = source.getPos().toLong();
             if (level.isClientSide) {
                index.clientChunkChanged(chunk);
             } else {

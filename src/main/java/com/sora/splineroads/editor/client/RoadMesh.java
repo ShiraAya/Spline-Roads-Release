@@ -926,7 +926,8 @@ final class RoadMesh implements MultiBufferSource, AutoCloseable {
                VertexFormatElement e = (VertexFormatElement)format.getElements().get(i);
                if (e.getUsage() == com.mojang.blaze3d.vertex.VertexFormatElement.Usage.UV && e.getIndex() == 2) {
                   attribute = i;
-                  offset = format.getOffset(i);
+                  offset = 0;
+                  for (int j = 0; j < i; j++) offset += format.getElements().get(j).getByteSize();
                   break;
                }
             }

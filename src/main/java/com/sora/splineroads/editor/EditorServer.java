@@ -80,20 +80,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap.Types;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.minecraftforge.event.TickEvent.LevelTickEvent;
-import net.minecraftforge.event.TickEvent.Phase;
-import net.minecraftforge.event.entity.player.PlayerEvent.PlayerChangedDimensionEvent;
-import net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent;
-import net.minecraftforge.event.level.ChunkDataEvent.Save;
-import net.minecraftforge.event.level.ChunkWatchEvent.UnWatch;
-import net.minecraftforge.event.level.ChunkWatchEvent.Watch;
-import net.minecraftforge.event.level.LevelEvent.Unload;
-import net.minecraftforge.event.server.ServerStoppedEvent;
-import net.minecraftforge.event.server.ServerStoppingEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
 
-@EventBusSubscriber(modid = "splineroads")
 public final class EditorServer {
    private static final Map<UUID, EditorServer.Candidate> plans = new HashMap<>();
    private static final Map<UUID, EditorServer.Batch> batches = new HashMap<>();
@@ -3891,11 +3878,10 @@ public final class EditorServer {
       }
    }
 
-   @SubscribeEvent
-   public static void tickLevel(LevelTickEvent event) {
-      if (event.level instanceof ServerLevel level) {
+   public static void tickLevel(ServerLevel level, boolean end) {
+      {
          GraphStorage store = GraphStorage.in(level);
-         if (event.phase == Phase.END) {
+         if (end) {
             ContinuousCollision.prepareVehicles(level);
 
             for (ServerPlayer p : level.players()) {
@@ -3962,12 +3948,10 @@ public final class EditorServer {
       }
    }
 
-   @SubscribeEvent
-   public static void watch(Watch event) {
-      ServerPlayer p = event.getPlayer();
+   public static void watch(ServerPlayer p, ChunkPos pos) {
       Set<Long> set = watches.computeIfAbsent(p.getUUID(), idx -> new HashSet<>());
-      long chunk = event.getPos().toLong();
-      SpatialRoads index = GraphStorage.in(event.getLevel()).spatial;
+      long chunk = pos.toLong();
+      SpatialRoads index = GraphStorage.in(p.serverLevel()).spatial;
 
       for (UUID id : index.in(chunk)) {
          if (Collections.disjoint(set, index.trackingChunks(index.get(id)))) {
@@ -3981,18 +3965,16 @@ public final class EditorServer {
       }
    }
 
-   @SubscribeEvent
-   public static void unwatch(UnWatch event) {
-      ServerPlayer p = event.getPlayer();
+   public static void unwatch(ServerPlayer p, ChunkPos pos) {
       Set<Long> set = watches.get(p.getUUID());
       if (set != null) {
-         long chunk = event.getPos().toLong();
+         long chunk = pos.toLong();
          set.remove(chunk);
          if (!EditorChunkView.watches(p.getUUID(), chunk)) {
             StreetDecorStore.tracking(p, chunk, false);
          }
 
-         SpatialRoads index = GraphStorage.in(event.getLevel()).spatial;
+         SpatialRoads index = GraphStorage.in(p.serverLevel()).spatial;
 
          for (UUID id : index.in(chunk)) {
             if (Collections.disjoint(set, index.trackingChunks(index.get(id))) && !EditorChunkView.watches(p.getUUID(), index.trackingChunks(index.get(id)))) {
@@ -4002,7 +3984,7 @@ public final class EditorServer {
       }
    }
 
-   private static void forget(UUID id) {
+   public static void forget(UUID id) {
       EditorNetwork.forgetPreviews(id);
       SignTextEdits.forget(id);
       EditorChunkView.forget(id);
@@ -4013,32 +3995,15 @@ public final class EditorServer {
       RailSelection.cancel(id);
    }
 
-   @SubscribeEvent
-   public static void logout(PlayerLoggedOutEvent e) {
-      forget(e.getEntity().getUUID());
-   }
-
-   @SubscribeEvent
-   public static void dimension(PlayerChangedDimensionEvent e) {
-      forget(e.getEntity().getUUID());
-   }
-
-   @SubscribeEvent
-   public static void saveChunk(Save event) {
-      TerrainJournal.markSnapshot(event);
-   }
-
-   @SubscribeEvent
-   public static void unloadLevel(Unload event) {
-      if (event.getLevel() instanceof ServerLevel level) {
+   public static void unloadLevel(ServerLevel level) {
+      {
          VegetationRemoval.forget(level);
          TerrainJournal.forget(level);
       }
    }
 
-   @SubscribeEvent
-   public static void stopping(ServerStoppingEvent e) {
-      for (ServerLevel level : e.getServer().getAllLevels()) {
+   public static void stopping(net.minecraft.server.MinecraftServer server) {
+      for (ServerLevel level : server.getAllLevels()) {
          try {
             TerrainJournal.finishQueued(level);
          } catch (IllegalStateException var4) {
@@ -4047,8 +4012,7 @@ public final class EditorServer {
       }
    }
 
-   @SubscribeEvent
-   public static void stop(ServerStoppedEvent e) {
+   public static void stop() {
       CustomBuildings.stop();
       EditorNetwork.clearPreviews();
       SignTextEdits.clear();

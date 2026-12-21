@@ -1,7 +1,6 @@
 package com.sora.splineroads.editor;
 
 import com.mojang.logging.LogUtils;
-import net.minecraftforge.fml.ModList;
 
 /** No DH types here. Both the optional client renderer and the legacy hook enter through this gate. */
 public enum DhVersion {
@@ -10,9 +9,9 @@ public enum DhVersion {
     private static final DhVersion SELECTED = select();
 
     private static DhVersion select() {
-        var dh = ModList.get().getModContainerById("distanthorizons");
+        var dh = net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("distanthorizons");
         if (dh.isEmpty()) return ABSENT;
-        String version = dh.get().getModInfo().getVersion().toString();
+        String version = dh.get().getMetadata().getVersion().getFriendlyString();
         var route = switch (version) {
             case "3.3.0", "3.3.2", "3.3.3" -> LEGACY;
             case "3.4.0", "3.4.1" -> CURRENT;

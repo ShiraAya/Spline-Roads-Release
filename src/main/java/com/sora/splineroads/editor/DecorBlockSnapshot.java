@@ -1,7 +1,7 @@
 package com.sora.splineroads.editor;
 
 import com.sora.splineroads.graph.Point3;
-import java.lang.reflect.Method;
+
 import java.util.*;
 import net.minecraft.core.*;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -19,11 +19,10 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.phys.*;
 import net.minecraft.world.phys.shapes.*;
-import net.minecraftforge.fml.util.ObfuscationReflectionHelper;
 
 /** State and geometry of a decorative placement. The paid item is kept only by the server. */
 public final class DecorBlockSnapshot {
-    private static final Method PLACEMENT=ObfuscationReflectionHelper.findMethod(BlockItem.class,"m_5965_",BlockPlaceContext.class);
+
     private final CompoundTag state,item,displayItem,entity;
     private final BlockState renderState;
     final List<AABB> outline,collision;
@@ -50,9 +49,9 @@ public final class DecorBlockSnapshot {
         try{
             var adjusted=item.updatePlacementContext(original);
             if(adjusted!=null)context=adjusted;
-            var chosen=(BlockState)PLACEMENT.invoke(item,context);
+            var chosen=item.getPlacementState(context);
             if(chosen!=null)return chosen;
-        }catch(ReflectiveOperationException|RuntimeException ignored){/* Some items require a writable native cell. */}
+        }catch(RuntimeException ignored){/* Some items require a writable native cell. */}
         try{
             var chosen=item.getBlock().getStateForPlacement(context);
             if(chosen!=null)return chosen;

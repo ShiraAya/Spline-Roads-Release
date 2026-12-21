@@ -7,7 +7,6 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 import net.minecraft.nbt.*;
-import net.minecraftforge.fml.loading.FMLPaths;
 
 final class RoadLibrary {
     record Entry(String name,CrossSection profile){
@@ -43,7 +42,7 @@ final class RoadLibrary {
         Collections.reverse(result);return result;
     }
     static CrossSection.Band band(String id,CrossSection.Kind kind,CrossSection.Flow flow,double width){return StandardSections.band(id,kind,flow,width);}
-    private static Path path(){return FMLPaths.CONFIGDIR.get().resolve("splineroads-editor-profile.nbt");}
+    private static Path path(){return net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("splineroads-editor-profile.nbt");}
     private static CompoundTag data() throws IOException{
         if(!Files.isRegularFile(path()))return new CompoundTag();
         var saved=NbtIo.readCompressed(path().toFile());

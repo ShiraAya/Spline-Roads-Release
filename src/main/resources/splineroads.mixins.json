@@ -1,0 +1,32 @@
+{
+  "required": true,
+  "package": "com.sora.splineroads.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "minVersion": "0.8",
+  "mixins": [
+    "CollisionMixin",
+    "RaycastMixin",
+    "WeatherMixin",
+    "TerrainMixin",
+    "SaveMixin",
+    "WalkMixin",
+    "GroundMixin",
+    "PlayerMixin",
+    "ServerLightMixin",
+    "MetroMixin"
+  ],
+  "client": [
+    "ClientLightMixin",
+    "CameraMixin",
+    "FogMixin",
+    "InputMixin",
+    "GameMixin",
+    "ClientLevelMixin",
+    "PacketMixin",
+    "RainMixin",
+    "VisibilityMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

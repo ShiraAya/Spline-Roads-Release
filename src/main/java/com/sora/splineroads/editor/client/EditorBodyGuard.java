@@ -5,16 +5,9 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.Input;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.MovementInputUpdateEvent;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.EventPriority;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
 
 /** The remote camera replaces the client's terrain cache, but vanilla still
  * ticks the local body. Keep that body still until its own terrain returns. */
-@Mod.EventBusSubscriber(modid="splineroads",value=Dist.CLIENT)
 public final class EditorBodyGuard {
     private static Hold current;
     private static final class Hold {
@@ -27,7 +20,7 @@ public final class EditorBodyGuard {
         void apply(){
             player.setNoGravity(true);player.setDeltaMovement(Vec3.ZERO);
             player.xxa=player.yya=player.zza=0;player.setJumping(false);
-            // Vanilla processes this queued jump after Forge's input event.
+            // Vanilla processes this queued jump after the keyboard input update.
             player.autoJumpTime=0;clearInput(player.input);
         }
         void finish(){if(!finished){finished=true;player.setNoGravity(noGravity);}}
@@ -58,16 +51,15 @@ public final class EditorBodyGuard {
         input.leftImpulse=input.forwardImpulse=0;
         input.up=input.down=input.left=input.right=input.jumping=input.shiftKeyDown=false;
     }
-    @SubscribeEvent(priority=EventPriority.LOWEST)
-    public static void movementInput(MovementInputUpdateEvent event){
+    public static void movementInput(Input input){
         var hold=current;var mc=Minecraft.getInstance();
-        if(hold==null||event.getEntity()!=hold.player||mc.player!=hold.player||mc.level!=hold.level)return;
+        if(hold==null||input!=hold.player.input||mc.player!=hold.player||mc.level!=hold.level)return;
         // KeyboardInput runs after ClientTick.START, including while the body
         // chunks return after close. Clear its new input before vanilla travel.
-        hold.apply();clearInput(event.getInput());
+        hold.apply();clearInput(input);
     }
-    @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event){
-        if(event.phase!=TickEvent.Phase.START||current==null)return;
+    public static void tick(){
+        if(current==null)return;
         var mc=Minecraft.getInstance();var hold=current;
         if(mc.player!=hold.player||mc.level!=hold.level||hold.player.isRemoved()||!hold.player.isAlive()
                 ||hold.owners==0&&bodyTerrainReady(hold)){

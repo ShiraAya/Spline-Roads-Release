@@ -1,5 +1,6 @@
 package com.sora.splineroads.editor;
 
+import com.sora.splineroads.SplineRoads;
 import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
@@ -8,19 +9,15 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.eventbus.api.IEventBus;
-import net.minecraftforge.network.NetworkHooks;
-import net.minecraftforge.registries.*;
 
 /** Short-lived vanilla riding anchor. Unoccupied furniture has no entity. */
 public final class StreetSeat extends Entity {
-    private static final DeferredRegister<EntityType<?>> TYPES=DeferredRegister.create(ForgeRegistries.ENTITY_TYPES,"splineroads");
-    public static final RegistryObject<EntityType<StreetSeat>> TYPE=TYPES.register("street_seat",
+    public static final java.util.function.Supplier<EntityType<StreetSeat>> TYPE=SplineRoads.add(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE,"street_seat",
         ()->EntityType.Builder.<StreetSeat>of(StreetSeat::new,MobCategory.MISC).sized(.20f,.10f)
             .clientTrackingRange(6).updateInterval(20).noSave().noSummon().build("splineroads:street_seat"));
     private UUID facility;
     private int slot;
-    public static void register(IEventBus bus){TYPES.register(bus);}
+    public static void register(){}
     public StreetSeat(EntityType<? extends StreetSeat> type,Level level){
         super(type,level);noPhysics=true;setNoGravity(true);
     }
@@ -87,5 +84,4 @@ public final class StreetSeat extends Entity {
     @Override protected void defineSynchedData(){}
     @Override protected void readAdditionalSaveData(CompoundTag tag){}
     @Override protected void addAdditionalSaveData(CompoundTag tag){}
-    @Override public Packet<ClientGamePacketListener> getAddEntityPacket(){return NetworkHooks.getEntitySpawningPacket(this);}
 }

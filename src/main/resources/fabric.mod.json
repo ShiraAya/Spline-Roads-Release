@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": "splineroads",
+  "version": "3.1.0-beta+1.20.1.fabric",
+  "name": "Spline Roads",
+  "description": "道路网络与城市规划编辑器",
+  "authors": [
+    "Sora"
+  ],
+  "license": "LicenseRef-Spline-Roads-Non-Commercial",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.sora.splineroads.SplineRoads"
+    ],
+    "client": [
+      "com.sora.splineroads.editor.client.FabricClient"
+    ]
+  },
+  "mixins": [
+    "splineroads.mixins.json"
+  ],
+  "accessWidener": "splineroads.accesswidener",
+  "depends": {
+    "fabricloader": ">=0.16.14",
+    "minecraft": "1.20.1",
+    "java": ">=17",
+    "fabric-api": ">=0.92.6"
+  },
+  "icon": "splineroads-logo.png",
+  "contact": {
+    "sources": "https://github.com/ShiraAya/Spline-Roads-Release"
+  }
+}

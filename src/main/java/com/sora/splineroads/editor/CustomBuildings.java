@@ -16,13 +16,9 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.saveddata.SavedData;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
 
 /** One catalog per game instance, or per dedicated server. No server-side paths
  * or building data are accepted from clients. Old world books are read only. */
-@Mod.EventBusSubscriber(modid="splineroads")
 public final class CustomBuildings {
     private static final int MAX_CELLS=262144;
     private static final int MAX_SYNC=24*1024*1024;
@@ -201,8 +197,8 @@ public final class CustomBuildings {
         }
     }
 
-    @SubscribeEvent public static void captureTick(TickEvent.ServerTickEvent event){
-        if(event.phase!=TickEvent.Phase.END||active.isEmpty())return;
+    public static void captureTick(){
+        if(active.isEmpty())return;
         for(var it=active.values().iterator();it.hasNext();){
             var s=it.next();
             boolean live=s.level.getServer().getPlayerList().getPlayer(s.player.getUUID())==s.player;

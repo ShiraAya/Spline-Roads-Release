@@ -7,15 +7,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.storage.LevelResource;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.event.level.ChunkEvent;
-import net.minecraftforge.event.level.LevelEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
 
 /** Forget old voxelized road silhouettes in previously visited DH terrain. Existing
  * chunks are offered once, as they become available. No world generation or block writes. */
-@Mod.EventBusSubscriber(modid="splineroads")
 public final class LegacyDhTiles extends SavedData {
     private static final Map<ServerLevel,LegacyDhTiles> active=new WeakHashMap<>();
     private final Set<Long> remaining=new HashSet<>(),available=new LinkedHashSet<>();
@@ -32,8 +26,8 @@ public final class LegacyDhTiles extends SavedData {
         }
         data.setDirty();return data;
     }
-    @SubscribeEvent public static void tick(TickEvent.LevelTickEvent e){
-        if(e.phase!=TickEvent.Phase.END||!(e.level instanceof ServerLevel level)||!dh())return;
+    public static void tick(ServerLevel level){
+        if(!dh())return;
         var state=active.get(level);
         if(state==null){
             state=level.getDataStorage().computeIfAbsent(LegacyDhTiles::read,()->start(level),"splineroads_dh_vector_v1");
@@ -51,11 +45,11 @@ public final class LegacyDhTiles extends SavedData {
             if(level.getChunkSource().getChunkNow((int)k,(int)(k>>32))!=null){state.remaining.remove(k);state.setDirty();}
         }
     }
-    @SubscribeEvent public static void load(ChunkEvent.Load e){
-        if(e.getLevel() instanceof ServerLevel level&&dh()){
-            var state=active.get(level);long key=e.getChunk().getPos().toLong();
+    public static void load(ServerLevel level,net.minecraft.world.level.chunk.LevelChunk chunk){
+        if(dh()){
+            var state=active.get(level);long key=chunk.getPos().toLong();
             if(state!=null&&state.remaining.contains(key))state.available.add(key);
         }
     }
-    @SubscribeEvent public static void unload(LevelEvent.Unload e){if(e.getLevel() instanceof ServerLevel s)active.remove(s);}
+    public static void unload(ServerLevel s){active.remove(s);}
 }

@@ -12,7 +12,6 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
-import net.minecraftforge.fml.loading.FMLPaths;
 
 final class ZonePreferences {
    private final Path file;
@@ -24,7 +23,7 @@ final class ZonePreferences {
    }
 
    static ZonePreferences load(UUID player) throws IOException {
-      return read(FMLPaths.CONFIGDIR.get().resolve("splineroads-zoning-" + player + ".txt"));
+      return read(net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("splineroads-zoning-" + player + ".txt"));
    }
 
    static ZonePreferences read(Path file) throws IOException {

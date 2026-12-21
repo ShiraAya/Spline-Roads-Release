@@ -11,7 +11,6 @@ import java.util.*;
 import java.util.zip.*;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.minecraftforge.fml.loading.FMLPaths;
 
 /** Optional derived data. A cache slot is reusable only for the exact triangles in this chunk. */
 final class VehicleTileCache {
@@ -33,7 +32,7 @@ final class VehicleTileCache {
     }
     static Path file(Level level,int cx,int cz){
         var dim=level.dimension().location();
-        return FMLPaths.GAMEDIR.get().resolve("cache/splineroads/vehicle-v1")
+        return net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir().resolve("cache/splineroads/vehicle-v1")
             .resolve(dim.getNamespace()).resolve(dim.getPath()).resolve("r."+(cx>>5)+"."+(cz>>5)).resolve(cx+"."+cz+".bin");
     }
     private static boolean valid(int[] boxes){

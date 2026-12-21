@@ -6,7 +6,6 @@ import java.util.concurrent.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
-import net.minecraftforge.fml.ModList;
 
 /** Snapshot requests contain only values. Live MTR rails remain on the simulator thread. */
 public final class RailSelection {
@@ -23,8 +22,8 @@ public final class RailSelection {
         return bed.points().get(start?0:bed.points().size()-1);
     }
     record Request(String dimension,List<Pair> pairs,CompletableFuture<List<RoadGraph.RailPath>> result) {}
-    public static boolean mtrAvailable(){return ModList.get().isLoaded("mtr");}
-    public static boolean createAvailable(){return ModList.get().isLoaded("create") && CreateTracks.available();}
+    public static boolean mtrAvailable(){return net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("mtr");}
+    public static boolean createAvailable(){return net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("create") && CreateTracks.available();}
     public static boolean available(){return mtrAvailable() || createAvailable();}
     public static boolean createNode(Block block){return createAvailable()&&CreateTracks.node(block);}
     public static boolean node(Block block){return mtrAvailable() && MtrTracks.node(block) || createAvailable() && CreateTracks.node(block);}

@@ -15,33 +15,28 @@ import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockBehaviour;
-import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
-import net.minecraftforge.eventbus.api.IEventBus;
-import net.minecraftforge.registries.*;
 
 public final class HandPaving {
-    private static final DeferredRegister<Block> BLOCKS=DeferredRegister.create(ForgeRegistries.BLOCKS,SplineRoads.ID);
-    private static final DeferredRegister<Item> ITEMS=DeferredRegister.create(ForgeRegistries.ITEMS,SplineRoads.ID);
-    private static final RegistryObject<Block> ASPHALT=BLOCKS.register("road_block",()->new Block(BlockBehaviour.Properties.copy(Blocks.STONE).strength(1.8f,6f)));
-    private static final RegistryObject<SlabBlock> SLAB=BLOCKS.register("road_slab",()->new SlabBlock(BlockBehaviour.Properties.copy(Blocks.STONE).strength(1.8f,6f)));
-    private static final RegistryObject<Block> STRIPE=BLOCKS.register("parking_stripe",Stripe::new);
+    private static final java.util.function.Supplier<Block> ASPHALT=SplineRoads.add(net.minecraft.core.registries.BuiltInRegistries.BLOCK,"road_block",()->new Block(BlockBehaviour.Properties.copy(Blocks.STONE).strength(1.8f,6f)));
+    private static final java.util.function.Supplier<SlabBlock> SLAB=SplineRoads.add(net.minecraft.core.registries.BuiltInRegistries.BLOCK,"road_slab",()->new SlabBlock(BlockBehaviour.Properties.copy(Blocks.STONE).strength(1.8f,6f)));
+    private static final java.util.function.Supplier<Block> STRIPE=SplineRoads.add(net.minecraft.core.registries.BuiltInRegistries.BLOCK,"parking_stripe",Stripe::new);
 
     private static final class Stripe extends HorizontalDirectionalBlock {
         static final BooleanProperty CORNER=BooleanProperty.create("corner");
-        Stripe(){super(BlockBehaviour.Properties.copy(ASPHALT.get()).lootFrom(ASPHALT));}
+        Stripe(){super(BlockBehaviour.Properties.copy(ASPHALT.get()).dropsLike(ASPHALT.get()));}
         @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block,BlockState> builder){
             builder.add(FACING,CORNER);
         }
     }
 
-    private static final RegistryObject<Block> FLOOR=BLOCKS.register("parking_floor",ParkingFloor::new);
+    private static final java.util.function.Supplier<Block> FLOOR=SplineRoads.add(net.minecraft.core.registries.BuiltInRegistries.BLOCK,"parking_floor",ParkingFloor::new);
     public static BlockState floor(ParkingFloor.Finish material){
         return FLOOR.get().defaultBlockState().setValue(ParkingFloor.FINISH,material).setValue(ParkingFloor.MARK,ParkingFloor.Mark.FREE);
     }
     // Legacy 16.3 lots keep their original block states and history.
     public static boolean marked(BlockState state){return state.is(STRIPE.get());}
 
-    private static final RegistryObject<Block> STOP=BLOCKS.register("parking_stop",WheelStop::new);
+    private static final java.util.function.Supplier<Block> STOP=SplineRoads.add(net.minecraft.core.registries.BuiltInRegistries.BLOCK,"parking_stop",WheelStop::new);
 
     /** A single low, non-colliding beam. Pieces never extend into another tile. */
     private static final class WheelStop extends HorizontalDirectionalBlock {
@@ -76,11 +71,11 @@ public final class HandPaving {
     }
     public static boolean isStop(BlockState state){return state.is(STOP.get());}
 
-    private static final RegistryObject<Item> BLOCK_ITEM=ITEMS.register("road_block",()->new BlockItem(ASPHALT.get(),new Item.Properties()));
-    private static final RegistryObject<Item> SLAB_ITEM=ITEMS.register("road_slab",()->new BlockItem(SLAB.get(),new Item.Properties()));
-    static void register(IEventBus bus){BLOCKS.register(bus);ITEMS.register(bus);bus.addListener(HandPaving::creative);}
-    private static void creative(BuildCreativeModeTabContentsEvent event){
-        if(event.getTabKey()==CreativeModeTabs.BUILDING_BLOCKS){event.accept(BLOCK_ITEM.get());event.accept(SLAB_ITEM.get());}
+    private static final java.util.function.Supplier<Item> BLOCK_ITEM=SplineRoads.add(net.minecraft.core.registries.BuiltInRegistries.ITEM,"road_block",()->new BlockItem(ASPHALT.get(),new Item.Properties()));
+    private static final java.util.function.Supplier<Item> SLAB_ITEM=SplineRoads.add(net.minecraft.core.registries.BuiltInRegistries.ITEM,"road_slab",()->new BlockItem(SLAB.get(),new Item.Properties()));
+    static void register(){
+        net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.BUILDING_BLOCKS)
+            .register(HandPaving::contents);
     }
     static void contents(CreativeModeTab.Output output){output.accept(BLOCK_ITEM.get());output.accept(SLAB_ITEM.get());}
     private HandPaving(){}

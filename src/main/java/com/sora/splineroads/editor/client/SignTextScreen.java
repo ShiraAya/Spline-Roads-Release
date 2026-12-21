@@ -11,15 +11,9 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.InputEvent;
-import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
-import net.minecraftforge.eventbus.api.*;
-import net.minecraftforge.fml.common.Mod;
 import org.lwjgl.glfw.GLFW;
 
 /** A small world-side editor, independent of the road camera and construction interface. */
-@Mod.EventBusSubscriber(modid="splineroads",value=Dist.CLIENT)
 public final class SignTextScreen extends Screen {
     private static long requestSequence,openingRequest,openingUntil;
     private final UUID token;
@@ -37,17 +31,15 @@ public final class SignTextScreen extends Screen {
         }
         fields=List.copyOf(entries);
     }
-    @SubscribeEvent(priority=EventPriority.HIGH)
-    public static void use(InputEvent.InteractionKeyMappingTriggered event){
+    public static boolean use(){
         var mc=Minecraft.getInstance();
-        if(!event.isUseItem()||event.getHand()!=InteractionHand.MAIN_HAND||mc.screen!=null||mc.player==null
-                ||!mc.player.getMainHandItem().is(SplineTools.TEXT_TOOL.get()))return;
-        event.setCanceled(true);event.setSwingHand(false);
-        long now=net.minecraft.Util.getMillis();if(openingRequest!=0&&now<openingUntil)return;
+        if(mc.screen!=null||mc.player==null
+                ||!mc.player.getMainHandItem().is(SplineTools.TEXT_TOOL.get()))return false;
+        long now=net.minecraft.Util.getMillis();if(openingRequest!=0&&now<openingUntil)return true;
         openingRequest=++requestSequence;openingUntil=now+30_000;
-        var message=EditorNetwork.message("openSignText");message.putLong("Request",openingRequest);EditorNetwork.send(message);
+        var message=EditorNetwork.message("openSignText");message.putLong("Request",openingRequest);EditorNetwork.send(message);return true;
     }
-    @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut event){openingRequest=0;openingUntil=0;}
+    public static void logout(){openingRequest=0;openingUntil=0;}
     static boolean receive(CompoundTag reply){
         if(!reply.getBoolean("SignTextReply"))return false;
         var mc=Minecraft.getInstance();if(mc.player==null)return true;

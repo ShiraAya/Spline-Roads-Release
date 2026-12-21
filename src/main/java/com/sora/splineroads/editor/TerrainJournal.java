@@ -9,23 +9,20 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.chunk.storage.ChunkSerializer;
 import net.minecraft.world.level.chunk.storage.IOWorker;
-import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.event.level.ChunkDataEvent;
 import net.minecraft.nbt.*;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.storage.LevelResource;
 
 /** One write-ahead record per dimension. Only operations that actually change blocks pay the flush cost. */
-final class TerrainJournal {
+public final class TerrainJournal {
     private static final TicketType<UUID> SAVE_TICKET=TicketType.create("splineroads_terrain_save",UUID::compareTo);
     private static final Map<ServerLevel,Pending> pending=new java.util.concurrent.ConcurrentHashMap<>();
     private static final String CHUNK_TRANSACTION="SplineRoadsTerrainTransaction";
-    static void markSnapshot(ChunkDataEvent.Save event){
-        if(!(event.getLevel() instanceof ServerLevel level))return;
+    public static void markSnapshot(ServerLevel level,net.minecraft.world.level.chunk.ChunkAccess chunk,CompoundTag data){
         var save=pending.get(level);
-        if(save!=null&&save.queued&&save.affected.contains(event.getChunk().getPos()))
-            event.getData().putUUID(CHUNK_TRANSACTION,save.id);
+        if(save!=null&&save.queued&&save.affected.contains(chunk.getPos()))
+            data.putUUID(CHUNK_TRANSACTION,save.id);
     }
     private static final class Pending {
         final UUID id;
@@ -143,7 +140,6 @@ final class TerrainJournal {
             if(chunk==null)chunk=level.getChunk(pos.x,pos.z);
             level.getPoiManager().flush(pos);
             var data=ChunkSerializer.write(level,chunk);
-            MinecraftForge.EVENT_BUS.post(new ChunkDataEvent.Save(chunk,level,data));
             if(scanner instanceof IOWorker worker)save.writes.add(worker.store(pos,data));
             else chunks.chunkMap.write(pos,data);
             save.chunks.removeFirst();

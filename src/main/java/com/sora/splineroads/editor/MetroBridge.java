@@ -9,8 +9,6 @@ import java.util.function.Function;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraftforge.fml.ModList;
-import net.minecraftforge.server.ServerLifecycleHooks;
 
 /** Optional MTR boundary. None of the signatures loaded without MTR refer to
  * its classes. The existing simulator tick hook is also the serialization
@@ -27,10 +25,10 @@ public final class MetroBridge {
     private static final ConcurrentHashMap<UUID,Task<?>> pending=new ConcurrentHashMap<>();
 
     public static boolean available(){
-        return ModList.get().getModContainerById("mtr").map(mod->"4.0.5".equals(mod.getModInfo().getVersion().toString())).orElse(false);
+        return net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("mtr").map(mod->"4.0.5".equals(mod.getMetadata().getVersion().getFriendlyString())).orElse(false);
     }
     private static <T> CompletableFuture<T> submit(ServerLevel level,Function<Object,T> operation){
-        if(!available())return CompletableFuture.failedFuture(new IllegalArgumentException("地铁工具需要 MTR 4.0.5（Forge 1.20.1）"));
+        if(!available())return CompletableFuture.failedFuture(new IllegalArgumentException("地铁工具需要 MTR 4.0.5（Fabric 1.20.1）"));
         var key=level.dimension().location();
         var id=UUID.randomUUID();
         var result=new CompletableFuture<T>();
@@ -45,7 +43,7 @@ public final class MetroBridge {
     }
     public static void tick(Object simulator){
         if(pending.isEmpty())return;
-        var server=ServerLifecycleHooks.getCurrentServer();
+        var server=FabricEvents.server();
         var dimension=MetroMtr.dimension(simulator);
         for(var e:pending.entrySet()){
             var task=e.getValue();
