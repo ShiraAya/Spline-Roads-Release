@@ -3,143 +3,245 @@ package com.sora.splineroads.editor;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.Map.Entry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.phys.Vec3;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
-import static org.lwjgl.opengl.GL33C.*;
+import org.lwjgl.opengl.GL33C;
 
-/** SR owns the geometry, program and buffer lifetimes. DH owns the world projection and target. */
 final class Dh34RoadPass {
-    private static final Map<UUID, Dh34Mesh> meshes = new HashMap<>();
-    private static ClientLevel drawn, previous;
-    private static int program, transform, offset, nearRadius, brightness, curvature, jitter;
-    private static final String VERTEX = """
-            #version 150
-            in vec3 position;
-            in vec4 tint;
-            uniform mat4 transform;
-            uniform vec3 offset;
-            uniform vec2 curvature;
-            uniform vec2 jitter;
-            out vec3 eye;
-            out vec3 color;
-            void main() {
-                eye = position + offset;
-                color = tint.rgb;
-                vec3 projected = eye;
-                if (curvature.x != 0.0) {
-                    float radius = curvature.x + curvature.y + eye.y;
-                    float phi = length(eye.xz) / radius;
-                    if (abs(phi) > 0.000001) {
-                        float halfSine = sin(phi * 0.5);
-                        projected.y -= 2.0 * radius * halfSine * halfSine;
-                        projected.xz *= sin(phi) / phi;
-                    }
-                }
-                gl_Position = transform * vec4(projected, 1.0);
-                gl_Position.xy += jitter * gl_Position.w;
-            }
-            """;
-    private static final String FRAGMENT = """
-            #version 150
-            in vec3 eye;
-            in vec3 color;
-            uniform float nearRadius;
-            uniform float brightness;
-            out vec4 result;
-            void main() {
-                if (dot(eye,eye) < nearRadius*nearRadius) discard;
-                result = vec4(color * brightness, 1.0);
-            }
-            """;
+   private static final Map<UUID, Dh34Mesh> meshes = new HashMap<>();
+   private static ClientLevel drawn;
+   private static ClientLevel previous;
+   private static int packNear;
+   private static int previousPackNear;
+   private static int program;
+   private static int transform;
+   private static int offset;
+   private static int nearRadius;
+   private static int brightness;
+   private static int curvature;
+   private static int jitter;
+   private static final String VERTEX = "#version 150\nin vec3 position;\nin vec4 tint;\nuniform mat4 transform;\nuniform vec3 offset;\nuniform vec2 curvature;\nuniform vec2 jitter;\nout vec3 eye;\nout vec3 color;\nvoid main() {\n    eye = position + offset;\n    color = tint.rgb;\n    vec3 projected = eye;\n    if (curvature.x != 0.0) {\n        float radius = curvature.x + curvature.y + eye.y;\n        float phi = length(eye.xz) / radius;\n        if (abs(phi) > 0.000001) {\n            float halfSine = sin(phi * 0.5);\n            projected.y -= 2.0 * radius * halfSine * halfSine;\n            projected.xz *= sin(phi) / phi;\n        }\n    }\n    gl_Position = transform * vec4(projected, 1.0);\n    gl_Position.xy += jitter * gl_Position.w;\n}\n";
+   private static final String FRAGMENT = "#version 150\nin vec3 eye;\nin vec3 color;\nuniform float nearRadius;\nuniform float brightness;\nout vec4 result;\nvoid main() {\n    if (dot(eye,eye) < nearRadius*nearRadius) discard;\n    result = vec4(color * brightness, 1.0);\n}\n";
 
-    static void beginFrame() { previous = drawn; drawn = null; }
-    static boolean usedThisFrame() { return drawn != null; }
-    static boolean active() {
-        var level = Minecraft.getInstance().level;
-        return level != null && (drawn == level || previous == level);
-    }
-    static void changed(UUID id) {
-        var old = meshes.remove(id);
-        if (old != null) old.close();
-    }
-    static void reset() {
-        meshes.values().forEach(Dh34Mesh::close); meshes.clear();
-        if (program != 0) glDeleteProgram(program);
-        program = 0; previous = drawn = null;
-    }
+   static void beginFrame() {
+      previous = drawn;
+      drawn = null;
+      previousPackNear = packNear;
+      packNear = 0;
+   }
 
-    static void draw(float[] matrix, float near, float far, boolean reverseDepth, float earthRadius, float jitterX, float jitterY) {
-        var mc = Minecraft.getInstance();
-        drawn = mc.level;
-        RoadMapSampling.count("dh34Passes");
-        ClientRoadMaps.distantView((int)Math.ceil(far/16));
-        var scene = RoadMapSampling.current;
-        if (scene == null || scene.level != mc.level || scene.meshes.isEmpty()) return;
-        var eye = mc.gameRenderer.getMainCamera().getPosition();
-        var frustum = new FrustumIntersection(new Matrix4f().set(matrix).transpose().translateLocal(jitterX, jitterY, 0));
-        int oldProgram = glGetInteger(GL_CURRENT_PROGRAM), oldVao = glGetInteger(GL_VERTEX_ARRAY_BINDING);
-        int oldBuffer = glGetInteger(GL_ARRAY_BUFFER_BINDING), oldFunc = glGetInteger(GL_DEPTH_FUNC);
-        boolean cull = glIsEnabled(GL_CULL_FACE), blend = glIsEnabledi(GL_BLEND, 0), depth = glIsEnabled(GL_DEPTH_TEST);
-        boolean write = glGetBoolean(GL_DEPTH_WRITEMASK);
-        try {
-            if (program == 0) createProgram();
-            glUseProgram(program);
-            glDisable(GL_CULL_FACE); glDisablei(GL_BLEND, 0); glEnable(GL_DEPTH_TEST);
-            glDepthMask(true); glDepthFunc(reverseDepth ? GL_GEQUAL : GL_LEQUAL);
-            glUniform2f(jitter, jitterX, jitterY);
-            glUniformMatrix4fv(transform, true, matrix);
-            glUniform1f(nearRadius, Math.max(0, near));
-            glUniform2f(curvature, earthRadius, (float)eye.y);
-            glUniform1f(brightness, 1 - .035f * mc.level.getSkyDarken());
+   static int packHandoff() {
+      ClientLevel level = Minecraft.getInstance().level;
+      RoadMapSampling.Scene scene = RoadMapSampling.current;
+      if (level == null || scene == null || scene.level != level || !scene.ready) {
+         return 0;
+      } else if (drawn != null) {
+         return drawn == level ? packNear : 0;
+      } else {
+         return previous == level ? previousPackNear : 0;
+      }
+   }
+
+   static boolean usedThisFrame() {
+      return drawn != null;
+   }
+
+   static boolean active() {
+      ClientLevel level = Minecraft.getInstance().level;
+      return level != null && (drawn == level || previous == level);
+   }
+
+   static void changed(UUID id) {
+      packNear = previousPackNear = 0;
+      Dh34Mesh old = meshes.remove(id);
+      if (old != null) {
+         old.close();
+      }
+   }
+
+   static void reset() {
+      meshes.values().forEach(Dh34Mesh::close);
+      meshes.clear();
+      OculusFarRoads.reset();
+      if (program != 0) {
+         GL33C.glDeleteProgram(program);
+      }
+
+      program = 0;
+      previous = drawn = null;
+      packNear = previousPackNear = 0;
+   }
+
+   static void draw(float[] matrix, float near, float far, boolean reverseDepth, float earthRadius, float jitterX, float jitterY, boolean pack) {
+      Minecraft mc = Minecraft.getInstance();
+      drawn = mc.level;
+      RoadMapSampling.count("dh34Passes");
+      ClientRoadMaps.distantView((int)Math.ceil(far / 16.0F));
+      RoadMapSampling.Scene scene = RoadMapSampling.current;
+      if (scene != null && scene.level == mc.level && !scene.meshes.isEmpty()) {
+         Vec3 eye = mc.gameRenderer.getMainCamera().getPosition();
+         FrustumIntersection frustum = new FrustumIntersection(new Matrix4f().set(matrix).transpose().translateLocal(jitterX, jitterY, 0.0F));
+         int oldProgram = GL33C.glGetInteger(35725);
+         int oldVao = GL33C.glGetInteger(34229);
+         int oldBuffer = GL33C.glGetInteger(34964);
+         int oldFunc = GL33C.glGetInteger(2932);
+         boolean cull = GL33C.glIsEnabled(2884);
+         boolean blend = GL33C.glIsEnabledi(3042, 0);
+         boolean depth = GL33C.glIsEnabled(2929);
+         boolean write = GL33C.glGetBoolean(2930);
+
+         try {
+            GL33C.glDisable(2884);
+            if (!pack) {
+               if (program == 0) {
+                  createProgram();
+               }
+
+               GL33C.glUseProgram(program);
+               GL33C.glDisablei(3042, 0);
+               GL33C.glEnable(2929);
+               GL33C.glDepthMask(true);
+               GL33C.glDepthFunc(reverseDepth ? 518 : 515);
+               GL33C.glUniform2f(jitter, jitterX, jitterY);
+               GL33C.glUniformMatrix4fv(transform, true, matrix);
+               GL33C.glUniform1f(nearRadius, Math.max(0.0F, near));
+               GL33C.glUniform2f(curvature, earthRadius, (float)eye.y);
+               GL33C.glUniform1f(brightness, 1.0F - 0.035F * mc.level.getSkyDarken());
+            }
+
             int uploads = 0;
-            for (var entry : scene.meshes.entrySet()) {
-                var m = entry.getValue();
-                if (m.faces.isEmpty() || earthRadius == 0 && !frustum.testAab((float)(m.minX-eye.x), (float)(m.minY-eye.y), (float)(m.minZ-eye.z),
-                        (float)(m.maxX-eye.x), (float)(m.maxY-eye.y+.055), (float)(m.maxZ-eye.z))) continue;
-                var buffer = meshes.get(entry.getKey());
-                if (buffer == null) {
-                    if (uploads >= 2) continue;
-                    buffer = new Dh34Mesh(m); meshes.put(entry.getKey(), buffer); uploads++;
-                }
-                glUniform3f(offset, (float)(buffer.x-eye.x), (float)(buffer.y-eye.y), (float)(buffer.z-eye.z));
-                buffer.draw();
+            boolean complete = scene.ready;
+            boolean rendered = false;
+
+            for (Entry<UUID, CartographicMesh> entry : scene.meshes.entrySet()) {
+               CartographicMesh m = entry.getValue();
+               if (!m.faces.isEmpty()
+                  && (
+                     earthRadius != 0.0F
+                        || frustum.testAab(
+                           (float)(m.minX - eye.x),
+                           (float)(m.minY - eye.y),
+                           (float)(m.minZ - eye.z),
+                           (float)(m.maxX - eye.x),
+                           (float)(m.maxY - eye.y + 0.065),
+                           (float)(m.maxZ - eye.z)
+                        )
+                  )) {
+                  Dh34Mesh buffer = meshes.get(entry.getKey());
+                  if (buffer == null) {
+                     if (uploads >= 2) {
+                        complete = false;
+                        continue;
+                     }
+
+                     buffer = new Dh34Mesh(m);
+                     meshes.put(entry.getKey(), buffer);
+                     uploads++;
+                  }
+
+                  if (!buffer.empty()) {
+                     rendered = true;
+                     float x = (float)(buffer.x - eye.x);
+                     float y = (float)(buffer.y - eye.y);
+                     float z = (float)(buffer.z - eye.z);
+                     if (pack) {
+                        buffer.drawPack(x, y, z);
+                     } else {
+                        GL33C.glUniform3f(offset, x, y, z);
+                        buffer.draw();
+                     }
+                  }
+               }
             }
-        } finally {
-            glDepthMask(write); glDepthFunc(oldFunc);
-            if (cull) glEnable(GL_CULL_FACE);
-            if (blend) glEnablei(GL_BLEND, 0);
-            if (!depth) glDisable(GL_DEPTH_TEST);
-            glBindVertexArray(oldVao); glBindBuffer(GL_ARRAY_BUFFER, oldBuffer); glUseProgram(oldProgram);
-        }
-    }
 
-    private static int compile(int type, String source) {
-        int id = glCreateShader(type);
-        glShaderSource(id, source); glCompileShader(id);
-        if (glGetShaderi(id, GL_COMPILE_STATUS) != GL_FALSE) return id;
-        String error = glGetShaderInfoLog(id); glDeleteShader(id);
-        throw new IllegalStateException(error);
-    }
+            if (pack && rendered && complete) {
+               packNear = Math.max(1, (int)Math.ceil(near));
+            }
+         } finally {
+            if (cull) {
+               GL33C.glEnable(2884);
+            }
 
-    private static void createProgram() {
-        int id = glCreateProgram(), vs = 0, fs = 0;
-        try {
-            vs = compile(GL_VERTEX_SHADER, VERTEX); fs = compile(GL_FRAGMENT_SHADER, FRAGMENT);
-            glAttachShader(id, vs); glAttachShader(id, fs);
-            glBindAttribLocation(id, 0, "position"); glBindAttribLocation(id, 1, "tint");
-            glBindFragDataLocation(id, 0, "result"); glLinkProgram(id);
-            if (glGetProgrami(id, GL_LINK_STATUS) == GL_FALSE) throw new IllegalStateException(glGetProgramInfoLog(id));
-            transform = glGetUniformLocation(id, "transform"); offset = glGetUniformLocation(id, "offset");
-            nearRadius = glGetUniformLocation(id, "nearRadius"); brightness = glGetUniformLocation(id, "brightness");
-            curvature = glGetUniformLocation(id, "curvature");
-            jitter = glGetUniformLocation(id, "jitter");
-            program = id;
-        } finally {
-            if (vs != 0) glDeleteShader(vs);
-            if (fs != 0) glDeleteShader(fs);
-            if (program == 0) glDeleteProgram(id);
-        }
-    }
+            if (!pack) {
+               GL33C.glDepthMask(write);
+               GL33C.glDepthFunc(oldFunc);
+               if (blend) {
+                  GL33C.glEnablei(3042, 0);
+               }
+
+               if (!depth) {
+                  GL33C.glDisable(2929);
+               }
+
+               GL33C.glUseProgram(oldProgram);
+            }
+
+            GL33C.glBindVertexArray(oldVao);
+            GL33C.glBindBuffer(34962, oldBuffer);
+         }
+      }
+   }
+
+   private static int compile(int type, String source) {
+      int id = GL33C.glCreateShader(type);
+      GL33C.glShaderSource(id, source);
+      GL33C.glCompileShader(id);
+      if (GL33C.glGetShaderi(id, 35713) != 0) {
+         return id;
+      } else {
+         String error = GL33C.glGetShaderInfoLog(id);
+         GL33C.glDeleteShader(id);
+         throw new IllegalStateException(error);
+      }
+   }
+
+   private static void createProgram() {
+      int id = GL33C.glCreateProgram();
+      int vs = 0;
+      int fs = 0;
+
+      try {
+         vs = compile(
+            35633,
+            "#version 150\nin vec3 position;\nin vec4 tint;\nuniform mat4 transform;\nuniform vec3 offset;\nuniform vec2 curvature;\nuniform vec2 jitter;\nout vec3 eye;\nout vec3 color;\nvoid main() {\n    eye = position + offset;\n    color = tint.rgb;\n    vec3 projected = eye;\n    if (curvature.x != 0.0) {\n        float radius = curvature.x + curvature.y + eye.y;\n        float phi = length(eye.xz) / radius;\n        if (abs(phi) > 0.000001) {\n            float halfSine = sin(phi * 0.5);\n            projected.y -= 2.0 * radius * halfSine * halfSine;\n            projected.xz *= sin(phi) / phi;\n        }\n    }\n    gl_Position = transform * vec4(projected, 1.0);\n    gl_Position.xy += jitter * gl_Position.w;\n}\n"
+         );
+         fs = compile(
+            35632,
+            "#version 150\nin vec3 eye;\nin vec3 color;\nuniform float nearRadius;\nuniform float brightness;\nout vec4 result;\nvoid main() {\n    if (dot(eye,eye) < nearRadius*nearRadius) discard;\n    result = vec4(color * brightness, 1.0);\n}\n"
+         );
+         GL33C.glAttachShader(id, vs);
+         GL33C.glAttachShader(id, fs);
+         GL33C.glBindAttribLocation(id, 0, "position");
+         GL33C.glBindAttribLocation(id, 1, "tint");
+         GL33C.glBindFragDataLocation(id, 0, "result");
+         GL33C.glLinkProgram(id);
+         if (GL33C.glGetProgrami(id, 35714) == 0) {
+            throw new IllegalStateException(GL33C.glGetProgramInfoLog(id));
+         }
+
+         transform = GL33C.glGetUniformLocation(id, "transform");
+         offset = GL33C.glGetUniformLocation(id, "offset");
+         nearRadius = GL33C.glGetUniformLocation(id, "nearRadius");
+         brightness = GL33C.glGetUniformLocation(id, "brightness");
+         curvature = GL33C.glGetUniformLocation(id, "curvature");
+         jitter = GL33C.glGetUniformLocation(id, "jitter");
+         program = id;
+      } finally {
+         if (vs != 0) {
+            GL33C.glDeleteShader(vs);
+         }
+
+         if (fs != 0) {
+            GL33C.glDeleteShader(fs);
+         }
+
+         if (program == 0) {
+            GL33C.glDeleteProgram(id);
+         }
+      }
+   }
 }

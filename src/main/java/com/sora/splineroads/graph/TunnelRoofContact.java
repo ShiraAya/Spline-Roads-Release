@@ -26,7 +26,7 @@ public final class TunnelRoofContact {
                 var run=part.lining();
                 // Retaining walls are 0.05 m wider; lights have the concrete roof above them.
                 if(run==null||!part.solid()||part.surface()!=RoadFixtures.Surface.CONCRETE
-                        ||run.left() < -outer-EPS||run.right()>outer+EPS)continue;
+                        ||!run.roofPanel(outer))continue;
                 if(filter!=null&&!filter.intersects(part))continue;
                 var top=part.top();
                 add(new RoadEnvelope.Deck(top.get(0),top.get(1),top.get(2),0,-1,0),filter);
@@ -34,8 +34,8 @@ public final class TunnelRoofContact {
                 if(filter!=null)continue;
                 if(run.startCap())perimeter.add(new Edge(top.get(0),top.get(1)));
                 if(run.endCap())perimeter.add(new Edge(top.get(2),top.get(3)));
-                if(Math.abs(run.left()+outer)<EPS)perimeter.add(new Edge(top.get(3),top.get(0)));
-                if(Math.abs(run.right()-outer)<EPS)perimeter.add(new Edge(top.get(1),top.get(2)));
+                if(run.inset()||Math.abs(run.left()+outer)<EPS)perimeter.add(new Edge(top.get(3),top.get(0)));
+                if(run.inset()||Math.abs(run.right()-outer)<EPS)perimeter.add(new Edge(top.get(1),top.get(2)));
             }
         }
         private void add(RoadEnvelope.Deck top,ColumnFilter filter){

@@ -21,7 +21,7 @@ final class TunnelSurface {
             var run=part.lining();
             // The retaining walls extend past the narrower roof. The top of each actual concrete
             // panel follows the curvature, taper, grade and recess above its illuminated strip.
-            if(run==null||part.surface()!=RoadFixtures.Surface.CONCRETE||run.left() < -outer-1e-6||run.right()>outer+1e-6)continue;
+            if(run==null||part.surface()!=RoadFixtures.Surface.CONCRETE||!run.roofPanel(outer))continue;
             for(var top:part.collision()){
                 var cells=new HashSet<Footprint.Cell>();
                 Footprint.visit(new Footprint.Triangle(top.a(),top.b(),top.c()),cells,16384);

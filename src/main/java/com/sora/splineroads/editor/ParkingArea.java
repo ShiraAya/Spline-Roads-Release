@@ -6,6 +6,9 @@ import com.sora.splineroads.editor.ParkingLayout.Bounds;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.tags.BlockTags;
+import com.sora.splineroads.RoadCollisionBlocks;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
@@ -13,26 +16,23 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.FallingBlock;
+import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 
-/** One level pad, with the original surface and any cleared grass journalled in the same edit. */
+/** One level pad, with the original surface, earthwork and vegetation journalled in the same edit. */
 public final class ParkingArea {
-    public record Survey(long fingerprint,long grass) {
-        public Survey next(Survey part){return new Survey(fingerprint*31+part.fingerprint,grass+part.grass);}
-    }
-    private static final Set<Block> GROUND=Set.of(Blocks.GRASS_BLOCK,Blocks.DIRT,Blocks.COARSE_DIRT,Blocks.PODZOL,
-        Blocks.STONE,Blocks.ANDESITE,Blocks.GRANITE,Blocks.DIORITE,Blocks.GRAVEL,Blocks.SAND,Blocks.RED_SAND,Blocks.SANDSTONE);
-
-    private static boolean plant(BlockState state){
-        return state.is(Blocks.GRASS)||state.is(Blocks.FERN)||state.is(Blocks.TALL_GRASS)||state.is(Blocks.LARGE_FERN);
+    public record Survey(long fingerprint,long grass,long cut,long fill,long water) {
+        public Survey(long fingerprint,long grass){this(fingerprint,grass,0,0,0);}
+        public Survey next(Survey part){
+            return new Survey(fingerprint*31+part.fingerprint,grass+part.grass,cut+part.cut,fill+part.fill,water+part.water);
+        }
     }
 
-    // Restoring suspended, naturally generated sand would schedule a fall and destroy the original surface.
+    // Recheck ownership and exact state in ParkingJobs.verify. A suspended
+    // block is still a valid journal entry and is restored with flag 50.
     static void checkSupport(Level level,BlockPos base,BlockState state){
-        if(state.getBlock() instanceof FallingBlock && FallingBlock.isFree(level.getBlockState(base.below())))
-            throw new IllegalArgumentException("沙砾或沙子下方悬空 · "+base.getX()+", "+base.getZ());
+        if(!level.getWorldBorder().isWithinBounds(base)) throw blocked(base,state);
     }
 
     static void clearance(Level level,AABB box){
@@ -44,42 +44,106 @@ public final class ParkingArea {
     }
 
     public static Survey inspect(Level level,Bounds lot,int y,boolean paving){
-        return inspect(level,lot,y,paving,null);
+        return inspect(level,lot,y,paving,lot,null);
     }
-    static Survey inspect(Level level,Bounds lot,int y,boolean paving,Page capture){
+    public static Survey inspect(Level level,Bounds lot,int y,boolean paving,Bounds whole){
+        return inspect(level,lot,y,paving,whole,null);
+    }
+    private static IllegalArgumentException blocked(BlockPos at,BlockState state){
+        return new IllegalArgumentException(BuiltInRegistries.BLOCK.getKey(state.getBlock())+" · "+at.toShortString());
+    }
+    private static void protect(Level level,BlockPos at,BlockState state){
+        if(state.is(Blocks.BEDROCK)||RoadCollisionBlocks.isDeck(state)) throw blocked(at,state);
+        if(level instanceof ServerLevel server && state.is(Blocks.LIGHT)
+                && TerrainEdits.roadLight(GraphStorage.stored(server),at))
+            throw new IllegalArgumentException("与 SR 道路光源重叠 · "+at.toShortString());
+        if(level instanceof ServerLevel server && (state.getBlock() instanceof ParkingFloor || HandPaving.isStop(state)))
+            for(var site:GraphStorage.stored(server).parking.sites())
+                if((site.y()==at.getY()||site.y()+1==at.getY())&&onPage(site.bounds(),at))
+                    throw new IllegalArgumentException("与已登记停车场重叠 · "+at.toShortString());
+    }
+    private static boolean earth(BlockState state){
+        return state.is(BlockTags.OVERWORLD_CARVER_REPLACEABLES)||state.is(BlockTags.NETHER_CARVER_REPLACEABLES);
+    }
+    static boolean onPage(Bounds page,BlockPos at){
+        return at.getX()>=page.x()&&at.getX()<page.x()+page.width()
+                &&at.getZ()>=page.z()&&at.getZ()<page.z()+page.depth();
+    }
+    static boolean owns(Bounds page,Bounds whole,BlockPos at){
+        // Assign an overhanging crown to exactly one boundary page. Its
+        // coordinates stay outside the lot and it never becomes parking.
+        return onPage(page,new BlockPos(Math.max(whole.x(),Math.min(at.getX(),whole.x()+whole.width()-1)),
+                at.getY(),Math.max(whole.z(),Math.min(at.getZ(),whole.z()+whole.depth()-1))));
+    }
+    private static boolean support(Level level,BlockPos at,BlockState s){
+        return s.isFaceSturdy(level,at,Direction.UP);
+    }
+    static Survey inspect(Level level,Bounds lot,int y,boolean paving,Bounds whole,Page capture){
         int x=lot.x(),z=lot.z(),endX=x+lot.width(),endZ=z+lot.depth();
         if(y<level.getMinBuildHeight()||y>=level.getMaxBuildHeight()-3||
             x< -29999984||z< -29999984||x>29999984-lot.width()||z>29999984-lot.depth())
             throw new IllegalArgumentException("超出世界范围");
-        int grass=0;
-        long hash=1;
+        var data=capture==null?new Page(lot,y):capture;
+
+        long hash=1,water=0;
+        clearance(level,new AABB(x,y,z,endX,y+4,endZ).deflate(1e-6));
         for(int i=x;i<endX;i++)for(int j=z;j<endZ;j++){
             var base=new BlockPos(i,y,j);
             if(!level.hasChunkAt(base)||!level.getWorldBorder().isWithinBounds(base))
                 throw new IllegalArgumentException("请在世界边界和已加载区块内框选");
             var state=level.getBlockState(base);
+            data.states[data.offset(i,j,0)]=state;
+            hash=31*hash+Block.getId(state);
             if(!paving){
                 if(!(state.getBlock() instanceof ParkingFloor))throw new IllegalArgumentException("越出停车场地面，请先铺设地面");
                 if(state.getValue(ParkingFloor.MARK)!=ParkingFloor.Mark.FREE)throw new IllegalArgumentException("与已有停车区重叠，请重新框选");
-            }else if(!GROUND.contains(state.getBlock())){
-                String why=state.isAir()||plant(state)?"地形有高差": "非自然地面或已有道路";
-                throw new IllegalArgumentException(why+" · "+i+", "+j);
+            }else{
+                protect(level,base,state);
+                if(state.is(Blocks.WATER))water++;
+                if(state.hasBlockEntity() && level instanceof ServerLevel server)
+                    data.entities.put(base,TerrainEdits.State.raw(server,base));
+                for(int bottom=y-1;bottom>=level.getMinBuildHeight();bottom--){
+                    var at=new BlockPos(i,bottom,j);var existing=level.getBlockState(at);
+                    if(support(level,at,existing))break;
+                    protect(level,at,existing);
+                    data.change(level,at,existing,TerrainEdits.FILL);
+                }
             }
-            checkSupport(level,base,state);
-            if(capture!=null)capture.states[capture.offset(i,j,0)]=state;
-            hash=31*hash+Block.getId(state);
-            for(int h=1;h<=3;h++){
-                var above=level.getBlockState(base.above(h));
-                if(above.isAir())continue;
-                if(!paving||h>2||!plant(above))
-                    throw new IllegalArgumentException("高差、积水或障碍 · "+i+", "+j);
-                if(capture!=null)capture.states[capture.offset(i,j,h)]=above;
-                grass++;
-                hash=31*hash+Block.getId(above);
+            int crown=level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE,i,j)-1;
+            boolean contiguous=true,stem=false;
+            for(int h=1;y+h<=crown;h++){
+                BlockPos at=base.above(h);
+                var existing=level.getBlockState(at);
+                if(existing.isAir()){
+                    contiguous=false;stem=false;
+                    if(h>35)break;
+                    continue;
+                }
+                // Do not follow a material match through an air gap into a
+                // separate timber roof or a player's persistent hedge.
+                boolean log=existing.is(BlockTags.LOGS);
+                if(h>3 && !contiguous && !(stem&&log) && !naturalLeaf(existing))break;
+                stem=log;
+                protect(level,at,existing);
+                data.change(level,at,existing,TerrainEdits.AIR);
             }
         }
-        clearance(level,new AABB(x,y,z,endX,y+4,endZ).deflate(1e-6));
-        return new Survey(hash,grass);
+        long cut=0,fill=0,grass=0;
+        for(var edit:data.extras.values()){
+            var at=edit.pos();var s=edit.before().block();
+            if(s.is(Blocks.WATER))water++;
+            if(edit.after().equals(TerrainEdits.FILL))fill++;
+            else if(earth(s)||s.is(Blocks.WATER))cut++;
+            else grass++;
+            hash=(hash*31+at.asLong())*31+Block.getId(s);
+            if(at.getY()<y||at.getY()>y+3||!onPage(lot,at))clearance(level,new AABB(at).deflate(1e-6));
+        }
+        return new Survey(hash,grass,cut,fill,water);
+    }
+
+    private static boolean naturalLeaf(BlockState state){
+        return state.is(BlockTags.LEAVES) &&
+                (!state.hasProperty(LeavesBlock.PERSISTENT)||!state.getValue(LeavesBlock.PERSISTENT));
     }
 
     private static Direction edge(int sign,Direction low){
@@ -96,28 +160,47 @@ public final class ParkingArea {
         final Bounds area;
         final int y;
         private final BlockState[] states;
+        private final Map<BlockPos,TerrainEdits.Delta> extras=new TreeMap<>();
+        private final Map<BlockPos,TerrainEdits.State> entities=new HashMap<>();
+        void change(Level level,BlockPos pos,BlockState block,TerrainEdits.State after){
+            var before=block.hasBlockEntity()&&level instanceof ServerLevel server ? TerrainEdits.State.raw(server,pos)
+                : block.isAir()?TerrainEdits.AIR:new TerrainEdits.State(block,null);
+            if(!before.equals(after))extras.put(pos,new TerrainEdits.Delta(pos,before,after));
+        }
+        Map<BlockPos,TerrainEdits.Delta> extraChanges(ParkingLayout lot){
+            // The selected box can exceed the fitted group of marked stalls.
+            // A marking job neither paves nor clears its unused border.
+            if(lot==null)return extras;
+            var extra=new TreeMap<>(extras);
+            extra.keySet().removeIf(at -> at.getX()<lot.x()||at.getX()>=lot.x()+lot.widthX()
+                 ||at.getZ()<lot.z()||at.getZ()>=lot.z()+lot.widthZ());
+            return extra;
+        }
+        static TerrainEdits.Delta wheelStop(Map<BlockPos,TerrainEdits.Delta> extra,BlockPos pos,TerrainEdits.State stop){
+            // A single delta restores even a filled chest replaced by a
+            // wheel stop. Never write a second clear to the same position.
+            var clearance=extra.remove(pos);
+            return new TerrainEdits.Delta(pos,clearance==null?TerrainEdits.AIR:clearance.before(),stop);
+        }
         Page(Bounds area,int y){
             this.area=area;this.y=y;states=new BlockState[Math.toIntExact(area.area())*3];
         }
         private int offset(int x,int z,int h){return ((x-area.x())*area.depth()+z-area.z())*3+h;}
         TerrainEdits.State before(int x,int z,int h){
             var state=states[offset(x,z,h)];
-            return state==null?TerrainEdits.AIR:new TerrainEdits.State(state,null);
+            if(state!=null&&state.hasBlockEntity())return entities.get(new BlockPos(x,y+h,z));
+            return state==null||state.isAir()?TerrainEdits.AIR:new TerrainEdits.State(state,null);
         }
     }
 
     static List<TerrainEdits.Delta> edits(Page source,ParkingLayout lot,BlockState floor,boolean stops){
         var page=source.area;int y=source.y;
         var edits=new ArrayList<TerrainEdits.Delta>();
+        var extra=source.extraChanges(lot);
         for(int x=page.x();x<page.x()+page.width();x++)for(int z=page.z();z<page.z()+page.depth();z++){
             var base=new BlockPos(x,y,z);
             if(lot==null){
                 edits.add(new TerrainEdits.Delta(base,source.before(x,z,0),new TerrainEdits.State(floor,null)));
-                for(int h=1;h<=2;h++){
-                    var pos=base.above(h);
-                    var before=source.before(x,z,h);
-                    if(before!=TerrainEdits.AIR)edits.add(new TerrainEdits.Delta(pos,before,TerrainEdits.AIR));
-                }
                 continue;
             }
             int dx=x-lot.x(),dz=z-lot.z();
@@ -131,9 +214,10 @@ public final class ParkingArea {
             if(stops&&cell.stop()!=ParkingLayout.Stop.NONE){
                 var pos=base.above();
                 var stop=new TerrainEdits.State(HandPaving.stop(cell.stop(),left),null);
-                edits.add(new TerrainEdits.Delta(pos,source.before(x,z,1),stop));
+                edits.add(Page.wheelStop(extra,pos,stop));
             }
         }
+        edits.addAll(extra.values());
         return edits;
     }
 

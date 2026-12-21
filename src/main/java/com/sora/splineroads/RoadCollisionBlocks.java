@@ -56,8 +56,9 @@ public final class RoadCollisionBlocks {
         @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block,BlockState> builder){builder.add(SLICE);}
         @Override public RenderShape getRenderShape(BlockState state){return RenderShape.INVISIBLE;}
         @Override public VoxelShape getShape(BlockState state,BlockGetter view,BlockPos pos,CollisionContext context){
-            if(!shaped)return FLATS[state.getValue(SLICE)];
-            if(view.getBlockState(pos).getBlock()==this&&view.getBlockEntity(pos) instanceof Cell cell)return cell.collision();
+            if(!shaped)return com.sora.splineroads.editor.ContinuousCollision.sidewalk(view,pos,FLATS[state.getValue(SLICE)]);
+            if(view.getBlockState(pos).getBlock()==this&&view.getBlockEntity(pos) instanceof Cell cell)
+                return com.sora.splineroads.editor.ContinuousCollision.sidewalk(view,pos,cell.collision());
             return view instanceof Level level?com.sora.splineroads.editor.ContinuousCollision.vehicleCell(level,pos):Shapes.empty();
         }
         @Override public VoxelShape getCollisionShape(BlockState state,BlockGetter view,BlockPos pos,CollisionContext context){return getShape(state,view,pos,context);}
@@ -122,7 +123,7 @@ public final class RoadCollisionBlocks {
     }
     /** Native shaped deck, identified at the caller's existing chunk read. */
     public static VoxelShape shapedCell(Level level,BlockPos pos){
-        return level.getBlockEntity(pos) instanceof Cell cell?cell.collision():
+        return level.getBlockEntity(pos) instanceof Cell cell?com.sora.splineroads.editor.ContinuousCollision.sidewalk(level,pos,cell.collision()):
                 com.sora.splineroads.editor.ContinuousCollision.vehicleProbeCell(level,pos);
     }
     public static VoxelShape preparedShape(int[] boxes){return DeckShape.decode(boxes);}

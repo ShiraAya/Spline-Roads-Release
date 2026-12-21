@@ -161,13 +161,13 @@ final class NativeTurn {
                 double det=a.x()*b.z()-a.z()*b.x();
                 if((delta.x()*b.z()-delta.z()*b.x())/det>0&&(a.x()*delta.z()-a.z()*delta.x())/det>0){redirected=true;break;}
             }
-            var layer=switch(patch.kind()){case WALK->RoadForm.Layer.WALK;case CURB,TACTILE,TACTILE_RIDGE->RoadForm.Layer.WALL;default->RoadForm.Layer.PAINT;};
+            var layer=switch(patch.kind()){case WALK->RoadForm.Layer.WALK;case CURB,WALK_WALL,TACTILE,TACTILE_RIDGE->RoadForm.Layer.WALL;default->RoadForm.Layer.PAINT;};
             if(redirected&&layer!=RoadForm.Layer.PAINT){
                 if(layer==RoadForm.Layer.WALK)centerSurfaces.get(nearest).quad(patch.a(),patch.b(),patch.c(),patch.d(),RoadForm.Layer.DECK,TurnSurface.ASPHALT,"");
                 continue;
             }
             var material=layer==RoadForm.Layer.WALK?patch.material():"";
-            int color=switch(patch.kind()){case TACTILE,TACTILE_RIDGE->TurnSurface.TACTILE;case WALK,CURB->TurnSurface.ASPHALT;default->TurnSurface.WHITE;};
+            int color=switch(patch.kind()){case TACTILE,TACTILE_RIDGE->TurnSurface.TACTILE;case WALK,CURB,WALK_WALL->TurnSurface.ASPHALT;default->TurnSurface.WHITE;};
             if(layer==RoadForm.Layer.PAINT)runs.get(nearest).paint(patch,color,islands);
             else centerSurfaces.get(nearest).quad(patch.a(),patch.b(),patch.c(),patch.d(),layer,color,material);
         }

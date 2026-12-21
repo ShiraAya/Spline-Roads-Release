@@ -39,6 +39,15 @@ final class EditHistory {
             for(var change:book.redo)index.legacy(change,false);
         }
     }
+    // Only still-applied block edits are authored planting. The native
+    // median meshes do not create log or leaf blocks in the world.
+    Set<BlockPos> plantedStems(){
+        var result=new HashSet<BlockPos>();
+        for(var book:players.values())for(var c:book.undo)if(AreaPlanting.isBlockEdit(c))
+            for(var d:c.next().entries().getOrDefault(c.id(),List.of()))
+                if(ZoneVegetation.log(d.after().block()))result.add(d.pos());
+        return result;
+    }
     UUID ownerOf(UUID id){
         for(var e:players.entrySet()){
             for(var c:e.getValue().undo)if(c.id().equals(id))return e.getKey();

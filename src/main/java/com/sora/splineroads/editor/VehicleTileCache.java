@@ -19,12 +19,12 @@ final class VehicleTileCache {
         .thenComparingDouble(Point3::y).thenComparingDouble(Point3::z);
     static final Comparator<RoadEnvelope.Deck> ORDER=Comparator.comparing(RoadEnvelope.Deck::a,POINT)
         .thenComparing(RoadEnvelope.Deck::b,POINT).thenComparing(RoadEnvelope.Deck::c,POINT)
-        .thenComparingDouble(RoadEnvelope.Deck::thickness);
+        .thenComparingDouble(RoadEnvelope.Deck::thickness).thenComparing(RoadEnvelope.Deck::contact);
     static byte[] stamp(Collection<RoadEnvelope.Deck> faces,Level level){
         var hash=Hashing.sha256().newHasher();
         hash.putInt(level.getMinBuildHeight()).putInt(level.getMaxBuildHeight());
         for(var f:faces){
-            put(hash,f.a());put(hash,f.b());put(hash,f.c());hash.putDouble(f.thickness());
+            put(hash,f.a());put(hash,f.b());put(hash,f.c());hash.putDouble(f.thickness()).putBoolean(f.contact()==RoadEnvelope.Contact.SIDEWALK);
         }
         return hash.hash().asBytes();
     }

@@ -34,6 +34,8 @@ public final class RoadAccess {
         final List<SurfaceFinish> incoming=new ArrayList<>();
         List<SurfaceFinish> finishes=List.of();
         Snapshot current;
+        final Map<UUID,Set<UUID>> pendingEstate=new HashMap<>();
+        Map<UUID,Set<UUID>> estate=Map.of();
         List<Parking> surfaces=List.of();
         final List<Lane> lanes=new ArrayList<>();
         final List<Turn> turns=new ArrayList<>();
@@ -45,9 +47,18 @@ public final class RoadAccess {
         var state=clients.get(level);
         return state==null?Optional.empty():Optional.ofNullable(state.current);
     }
+    /** Client thread, same complete revision as snapshot(level). Keys are
+     * through-road nodes; values are private access ports, never main ports.
+     * A turn to a listed port enters, a turn from it exits. Through lanes still
+     * obey Turn.enabled. Both the map and nested sets are safe to retain. */
+    public static Map<UUID,Set<UUID>> estateDrivePorts(Level level){
+        var state=clients.get(level);
+        return state==null?Map.of():state.estate;
+    }
+    public static Set<UUID> estateEntrances(Level level){return estateDrivePorts(level).keySet();}
     public static void receive(Level level,CompoundTag msg){
         var c=clients.computeIfAbsent(level,k->new Client());
-        if(msg.getBoolean("First")){c.lanes.clear();c.incoming.clear();c.pads.clear();c.turns.clear();c.entrances.clear();}
+        if(msg.getBoolean("First")){c.lanes.clear();c.incoming.clear();c.pads.clear();c.turns.clear();c.entrances.clear();c.pendingEstate.clear();}
         for(var entry:msg.getList("Data",Tag.TAG_COMPOUND)){
             var t=(CompoundTag)entry;
             switch(t.getString("Type")){
@@ -56,7 +67,15 @@ public final class RoadAccess {
                     if(!p.material().isEmpty())c.incoming.add(new SurfaceFinish(p.bounds(),p.y(),p.material()));
                     c.pads.put(p.id(),new Parking(p.id(),p.bounds(),p.y()+1,p.spaces(),List.of()));
                 }
-                case "Turn" -> c.turns.add(new Turn(t.getUUID("Node"),GraphStorage.turn(t),t.getBoolean("Enabled")));
+                case "Turn" -> {
+                    var node=t.getUUID("Node");
+                    c.turns.add(new Turn(node,GraphStorage.turn(t),t.getBoolean("Enabled")));
+                    if(t.contains("EstatePorts",Tag.TAG_LIST)){
+                        var ports=new HashSet<UUID>();
+                        for(var id:t.getList("EstatePorts",Tag.TAG_INT_ARRAY))ports.add(NbtUtils.loadUUID(id));
+                        if(!ports.isEmpty())c.pendingEstate.put(node,Set.copyOf(ports));
+                    }
+                }
                 case "Lane" -> {
                     var lane=new Lane(t.getUUID("Id"),t.getString("Band"),t.getUUID("A"),t.getUUID("B"),
                             t.getUUID("From"),t.getUUID("To"),GraphStorage.point(t.getCompound("Start")),
@@ -75,6 +94,7 @@ public final class RoadAccess {
             for(var pad:c.surfaces)if(pad.spaces>0)parking.add(new Parking(pad.id,pad.area,pad.surfaceY,pad.spaces,
                     c.entrances.getOrDefault(pad.id,List.of())));
             c.current=new Snapshot(level.dimension().location().toString(),msg.getLong("Revision"),c.lanes,c.turns,parking);
+            c.estate=Map.copyOf(c.pendingEstate);
         }
     }
 
@@ -227,8 +247,20 @@ public final class RoadAccess {
                 }
             }
         }
-        for(var hub:store.spatial.hubs())for(var turn:hub.options()){
-            var t=GraphStorage.turn(turn.key());t.putUUID("Node",hub.node().id());t.putBoolean("Enabled",turn.enabled());add(t,"Turn");
+        for(var hub:store.spatial.hubs()){
+            var ports=hub.node().oneSide()?RoadJunctions.estateDrivePorts(hub.node(),hub.cuts().keySet().stream()
+                    .map(id->store.spatial.get(id).segment()).toList()):Set.<UUID>of();
+            for(var turn:hub.options()){
+                var t=GraphStorage.turn(turn.key());t.putUUID("Node",hub.node().id());t.putBoolean("Enabled",turn.enabled());
+                // Optional field on the first existing row only. V1 clients
+                // ignore it; old servers simply provide no entrance metadata.
+                if(!ports.isEmpty()){
+                    var ids=new ListTag();
+                    for(var id:ports)ids.add(NbtUtils.createUUID(id));
+                    t.put("EstatePorts",ids);ports=Set.of();
+                }
+                add(t,"Turn");
+            }
         }
         flush();pages.get(pages.size()-1).putBoolean("Last",true);
     }

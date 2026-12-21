@@ -133,6 +133,12 @@ public record CrossSection(String id, int version, List<Band> bands,boolean dash
     }
 
     // SR 2.2 O2_YELLOW, plain section: two 4 m lanes and 0.5 m edge strips.
+    /** Local two-way access from a zoned site to the public street. Like the
+     * other profiles this is saved as a complete, editable cross-section. */
+    public static final CrossSection ESTATE_DRIVE=new CrossSection("sr_estate_drive",1,List.of(
+            band("lane_0",Kind.MOTOR,Flow.REVERSE,3.5),
+            band("lane_1",Kind.MOTOR,Flow.FORWARD,3.5)),true,java.util.Map.of()).withSpeedLimit(20);
+
     public static final CrossSection TWO_LANE = new CrossSection("o2_yellow", 1, List.of(
         band("left_edge", Kind.SHOULDER, Flow.NONE, .5),
         band("reverse", Kind.MOTOR, Flow.REVERSE, 4),

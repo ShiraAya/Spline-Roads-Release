@@ -160,6 +160,11 @@ public final class RoadCut {
     }
     public static void fittings(List<RoadFixtures.Part> parts,RoadRibbon path,RoadGraph.Edge edge){
         double half=edge.profile().width()/2;boolean railway=!edge.rail().sources().isEmpty();
+        // Each metro bore already has a width fitted to the free space
+        // between paired MTR paths (including turnout fans). Keep both
+        // faces on that ribbon. Standard road walls extend 1.6 m outside
+        // the ribbon and would pierce the opposing train on a tight bend.
+        boolean bore=edge.form()!=null&&edge.form().kind()==RoadForm.Kind.METRO_BED;
         double nextLight=0,runEnd=-1;
         var spans=edge.excavation().spans();
         for(int index=0;index<spans.size();index++){
@@ -167,14 +172,23 @@ public final class RoadCut {
             var a=path.station(s.from);var b=path.station(s.to);
             var prev=index>0&&Math.abs(spans.get(index-1).to-s.from)<1e-6?spans.get(index-1):null;
             var next=index+1<spans.size()&&Math.abs(spans.get(index+1).from-s.to)<1e-6?spans.get(index+1):null;
-            var crown=ribs(edge.structure(),half,s.clearance);
+            var crown=bore?List.of(new Rib(-half,s.clearance),new Rib(half,s.clearance)):ribs(edge.structure(),half,s.clearance);
             boolean portal=portalSpan(spans,index,path.length());
             int concrete=portal?0xffa8aeab:0xffc7ccc7;
             for(int side:new int[]{-1,1}){
                 double wall=side<0?s.left:s.right;
-                if(wall<=0||s.roof&&railway&&!(side<0?edge.rail().fittings().leftFence():edge.rail().fittings().rightFence()))continue;
+                if(wall<=0||!bore&&s.roof&&railway&&!(side<0?edge.rail().fittings().leftFence():edge.rail().fittings().rightFence()))continue;
                 if(s.roof)wall=ceiling(crown,side*(half-.05));
                 var pa=a.at(side*half).add(new Point3(side*WALL_WIDTH/2*a.rightX(),0,side*WALL_WIDTH/2*a.rightZ()));var pb=b.at(side*half).add(new Point3(side*WALL_WIDTH/2*b.rightX(),0,side*WALL_WIDTH/2*b.rightZ()));
+                double offset=side*(half+WALL_WIDTH/2),width=WALL_WIDTH;
+                var ra=new Point3(a.rightX(),0,a.rightZ());var rb=new Point3(b.rightX(),0,b.rightZ());
+                if(bore){
+                    width=.25;
+                    offset=side*(half-width/2);
+                    // Hold a constant thickness even at a widening turnout.
+                    pa=a.at(side*half).sub(ra.mul(side*width/2));
+                    pb=b.at(side*half).sub(rb.mul(side*width/2));
+                }
                 double topA=pa.y()+wall,topB=pb.y()+wall;
                 if(!s.roof){
                     topA=openWallTop(path,edge,spans,index,-1,side,half);
@@ -184,11 +198,11 @@ public final class RoadCut {
                 // where neighboring metre-long survey spans meet on a descending approach.
                 double rise=Math.max(topA-pa.y(),topB-pb.y());
                 if(edge.form()!=null&&edge.form().kind()==RoadForm.Kind.ACCESS_LINK&&!s.roof&&rise<=0)continue;
-                double thickness=rise+RoadEnvelope.THICKNESS;
-                var run=new RoadFixtures.Lining(s.from,s.to,side*(half+WALL_WIDTH/2)-WALL_WIDTH/2,side*(half+WALL_WIDTH/2)+WALL_WIDTH/2,
-                        prev==null||(side<0?prev.left:prev.right)<=0,next==null||(side<0?next.left:next.right)<=0);
+                double thickness=rise+(bore?0:RoadEnvelope.THICKNESS);
+                var run=new RoadFixtures.Lining(s.from,s.to,offset-width/2,offset+width/2,
+                        prev==null||(side<0?prev.left:prev.right)<=0,next==null||(side<0?next.left:next.right)<=0,bore);
                 parts.add(new RoadFixtures.Part(new Point3(pa.x(),topA-thickness,pa.z()),new Point3(pb.x(),topB-thickness,pb.z()),
-                    WALL_WIDTH,thickness,concrete,true,true,new Point3(a.rightX(),0,a.rightZ()),new Point3(b.rightX(),0,b.rightZ()),RoadFixtures.Surface.CONCRETE).withLining(run));
+                    width,thickness,concrete,true,true,ra,rb,RoadFixtures.Surface.CONCRETE).withLining(run));
             }
             if(!s.roof){runEnd=-1;continue;}
             if(!railway)crown=lightingRibs(crown,half);
@@ -203,7 +217,7 @@ public final class RoadCut {
                 var ra=ar.sub(al).mul(1/width);var rb=br.sub(bl).mul(1/width);
                 double thickness=roofThickness(edge.structure(),portal);
                 var run=new RoadFixtures.Lining(s.from,s.to,l.x,r.x,
-                        prev==null||!prev.roof||prev.clearance!=s.clearance,next==null||!next.roof||next.clearance!=s.clearance);
+                        prev==null||!prev.roof||prev.clearance!=s.clearance,next==null||!next.roof||next.clearance!=s.clearance,bore);
                 if(!railway&&Math.abs(Math.abs(at)-Math.max(0,half-.35))<Math.min(.11,half*.2)){
                     // Leave a solid lip wherever the end of the lining is exposed, including road endpoints.
                     double lip=Math.min(.32,(s.to-s.from)*.4);
@@ -251,6 +265,14 @@ public final class RoadCut {
         // Access heights are upper bounds surveyed over the entire wall prism.
         // Raising a shallow end to the road floor would pierce an overlying slab.
         double taper=current;
+        // At a storage cut the two neighbouring pieces have different
+        // interval midpoints. Anchor the low retaining lip to the shared
+        // end station, not to either interval. Higher metro walls retain
+        // the integral surface grade plus the normal half-metre lip.
+        if(next==null&&edge.form()!=null&&edge.form().kind()==RoadForm.Kind.METRO_BED){
+            double h=side<0?span.left:span.right;
+            return h<=1.2?floor+1.2:Math.max(floor+1.2,Math.rint(current-LIP)+LIP);
+        }
         if(next==null)return taper;
         double wall=side<0?next.left:next.right;
         if(Math.abs(seam-(direction<0?next.to:next.from))>1e-6||wall<=0)return taper;

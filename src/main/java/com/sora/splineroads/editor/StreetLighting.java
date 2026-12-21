@@ -46,6 +46,23 @@ final class StreetLighting {
             });
             seats.add(s);
         }
+        // A restored auto slot can land on a lamp moved from a different slot,
+        // even on another road later in this batch. Reserve only retained poses
+        // before testing auto sites. Keep the original traversal and lamp order.
+        java.util.function.Function<RoadGraph.Segment,List<StreetLights.Site>> generate=road->{
+            var form=road.edge().form();
+            return StreetLights.candidates(road,cut(road,road.start(),store,replacing,authored),
+                    cut(road,road.end(),store,replacing,authored),form==null?null:turnSeats.get(form.group()),phases.get(road.edge().id()));
+        };
+        var retained=new HashMap<UUID,List<StreetLights.Site>>();
+        var manual=new ManualLamps();
+        for(var geometry:authored.values()){
+            var road=geometry.segment();var id=road.edge().id();var old=phaseContext.get(id);
+            if(old==null||old.edge().streetLights().stream().noneMatch(site->site.origin()!=null))continue;
+            var candidates=retainMoves(old,road,generate.apply(road));
+            retained.put(id,candidates);
+            for(var site:candidates)if(site.origin()!=null)manual.reserve(site);
+        }
         var sites=new ArrayList<Placed>();
         var result=new ArrayList<RoadGraph.Segment>();
         var collisionChecks=new ObstacleChecks();
@@ -54,12 +71,13 @@ final class StreetLighting {
             double spacing=road.edge().profile().lighting().spacing();
             var form=road.edge().form();
             var seats=form==null?null:turnSeats.get(form.group());
-            var candidates=StreetLights.candidates(road,cut(road,road.start(),store,replacing,authored),cut(road,road.end(),store,replacing,authored),seats,phases.get(id));
+            var candidates=retained.get(id);
+            if(candidates==null)candidates=generate.apply(road);
             var placed=new ArrayList<StreetLights.Site>();
             var own=reserved.isEmpty()?Set.<RoadEnvelope.Deck>of():Set.copyOf(geometry.decks());
             for(var site:candidates){
                 boolean onPaving=seats!=null&&seats.bears(site.foot());
-                var lamp=onPaving?site:supportedLight(level,blocks,geometry,site);
+                var lamp=site.origin()!=null||onPaving?site:supportedLight(level,blocks,geometry,site);
                 var foot=lamp.foot();double distance=Math.min(12,spacing*.45);
                 for(var neighbor:store.spatial.query(foot.x()-32,foot.z()-32,foot.x()+32,foot.z()+32)){
                     var key=neighbor.segment().edge().id();
@@ -68,6 +86,7 @@ final class StreetLighting {
                 if(sight.stream().anyMatch(zone->zone.blocks(foot)))continue;
                 if(sites.stream().anyMatch(other->near(lamp,geometry.ribbon(),other.site(),other.ribbon(),distance)))continue;
                 var parts=lamp.parts().stream().flatMap(part->part.collision().stream()).toList();
+                if(manual.blocks(lamp,parts,collisionChecks))continue;
                 if(collisionChecks.blocked(parts,geometry.fittings())||blocksPlannedRoad(parts,foot,reserved,own,onPaving))continue;
                 if(authored.values().stream().anyMatch(other->other!=geometry&&(collisionChecks.blocked(parts,other.decks(),onPaving&&other.segment().edge().form()!=null&&form.group().equals(other.segment().edge().form().group()))||collisionChecks.blocked(parts,other.fittings()))))continue;
                 var existing=store.spatial.query(foot.x()-distance,foot.z()-distance,foot.x()+distance,foot.z()+distance);
@@ -81,9 +100,51 @@ final class StreetLighting {
                 }
                 if(!conflict){sites.add(new Placed(lamp,geometry.ribbon()));placed.add(lamp);}
             }
+            for(var lamp:candidates)if(lamp.origin()!=null&&!placed.contains(lamp))
+                throw new RoadEnvelope.Conflict(lamp.foot(),"已移动的地面路灯与新设施冲突，请先调整路灯");
             result.add(new RoadGraph.Segment(road.start(),road.end(),road.edge().withStreetLights(placed)));
         }
         return new EditHistory.Change(change.id(),change.before(),result,change.previous(),change.next(),change.shared());
+    }
+    private static final class ManualLamps {
+        private final List<RoadEnvelope.Deck> faces=new ArrayList<>();
+        private final IdentityHashMap<RoadEnvelope.Deck,StreetLights.Site> owners=new IdentityHashMap<>();
+        void reserve(StreetLights.Site lamp){
+            for(var part:lamp.parts())for(var face:part.collision()){
+                faces.add(face);owners.put(face,lamp);
+            }
+        }
+        boolean blocks(StreetLights.Site lamp,List<RoadEnvelope.Deck> parts,ObstacleChecks checks){
+            if(faces.isEmpty())return false;
+            if(lamp.origin()==null)return checks.blocked(parts,faces);
+            // The same lamp's parts overlap by design. Distinct manual lamps
+            // may be arbitrarily close, but neither may displace the other.
+            var nearby=new ArrayList<RoadEnvelope.Deck>();
+            for(var part:parts)for(var other:checks.candidates(part,faces,nearby))
+                if(owners.get(other)!=lamp&&RoadEnvelope.check(part,other)!=null)
+                    throw new RoadEnvelope.Conflict(lamp.foot(),"手动移动的地面路灯相互重叠，请先调整灯位");
+            return false;
+        }
+    }
+    /** Keep manual poses on unchanged slots when a nearby junction or sign causes a replan. */
+    static List<StreetLights.Site> retainMoves(RoadGraph.Segment old,RoadGraph.Segment road,List<StreetLights.Site> candidates){
+        if(old==null||!old.curve().equals(road.curve())||!old.edge().profile().lighting().equals(road.edge().profile().lighting()))return candidates;
+        var manual=old.edge().streetLights().stream().filter(site->site.origin()!=null).toList();
+        if(manual.isEmpty())return candidates;
+        var result=new ArrayList<>(candidates);
+        for(var prior:manual){
+            if(!StreetLights.movable(road,prior))continue;
+            int nearest=-1;double distance=1;
+            for(int i=0;i<result.size();i++){
+                var site=result.get(i);if(site.origin()!=null||site.style()!=prior.style())continue;
+                double d=prior.anchor().distance(site.foot());
+                if(d<distance){distance=d;nearest=i;}
+            }
+            if(nearest>=0)result.set(nearest,prior);
+            else if(old.edge().profile().equals(road.edge().profile())&&old.edge().structure()==road.edge().structure())
+                result.add(prior); // A new sign may cover the old slot, but not the actual lamp.
+        }
+        return result;
     }
     private static StreetLights.Site supportedLight(net.minecraft.server.level.ServerLevel level,java.util.function.Function<net.minecraft.core.BlockPos,net.minecraft.world.level.block.state.BlockState> blocks,SpatialRoads.Geometry road,StreetLights.Site site){
         if(site.bracket()||StreetLights.bridgeDeckSeat(road.segment(),road.ribbon(),site))return site;
@@ -191,6 +252,7 @@ final class StreetLighting {
         return false;
     }
     private static boolean near(StreetLights.Site a,RoadRibbon first,StreetLights.Site b,RoadRibbon second,double distance){
+        if(a.origin()!=null||b.origin()!=null)return false; // Manual spacing is intentional.
         if((a.style()==5)!=(b.style()==5)||a.inward().x()*b.inward().x()+a.inward().z()*b.inward().z()<=.5||
                 a.foot().distance(b.foot())>=distance)return false;
         if(Math.abs(a.foot().y()-b.foot().y())<.75)return true;

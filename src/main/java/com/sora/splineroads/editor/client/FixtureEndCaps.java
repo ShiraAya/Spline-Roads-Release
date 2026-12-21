@@ -26,9 +26,13 @@ final class FixtureEndCaps {
         var faces=new HashMap<Key,Pair>();
         for(int index=0;index<parts.size();index++){
             var part=parts.get(index);
+            // Opaque SR contact wires share the same surveyed end sections as
+            // concrete parapets. Never suppress caps at a cut or a loose joint.
+            boolean wire=part.surface()==RoadFixtures.Surface.PAINT&&!part.solid()&&part.width()==.035&&part.height()==.035
+                    &&part.startRight()!=null&&part.endRight()!=null&&part.color()==0xff444a4d;
             if(!part.visible()||part.lining()!=null||part.up()!=null||part.height()<=1e-7
                     ||part.a().distance(part.b())<=1e-7
-                    ||part.surface()!=RoadFixtures.Surface.CONCRETE&&part.surface()!=RoadFixtures.Surface.SOIL)continue;
+                    ||part.surface()!=RoadFixtures.Surface.CONCRETE&&part.surface()!=RoadFixtures.Surface.SOIL&&!wire)continue;
             var bottom=part.bottom();var top=part.top(bottom);
             var inside=part.a().mix(part.b(),.5).add(new Point3(0,part.height()/2,0));
             for(int side:new int[]{0,2}){

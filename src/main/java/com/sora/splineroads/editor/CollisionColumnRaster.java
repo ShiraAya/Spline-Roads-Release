@@ -51,6 +51,14 @@ final class CollisionColumnRaster {
         private Point3 a,b,c;
         private double minX,maxX,minZ,maxZ,minY,maxY,winding,area;
         double low,high;
+        private int vertices;
+        void extend(double[] bounds,int x,int z){
+            for(int i=0;i<vertices;i++){
+                double u=Math.max(0,Math.min(1,input[0][i]-x)),v=Math.max(0,Math.min(1,input[2][i]-z));
+                bounds[0]=Math.min(bounds[0],u);bounds[1]=Math.min(bounds[1],v);
+                bounds[2]=Math.max(bounds[2],u);bounds[3]=Math.max(bounds[3],v);
+            }
+        }
 
         void face(RoadEnvelope.Deck face) {
             a=face.a();b=face.b();c=face.c();
@@ -71,6 +79,7 @@ final class CollisionColumnRaster {
             count=clip(count,x1,z1,x0,z1);
             count=clip(count,x0,z1,x0,z0);
             if(!hasArea(count))return false;
+            vertices=count;
             low=Double.POSITIVE_INFINITY;high=Double.NEGATIVE_INFINITY;
             for(int i=0;i<count;i++){low=Math.min(low,input[1][i]);high=Math.max(high,input[1][i]);}
             return true;

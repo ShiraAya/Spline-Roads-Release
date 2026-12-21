@@ -110,8 +110,8 @@ public final class RoadJunctions {
         double halfWidth=proposal.edge().profile().width()/2;
         if(!ramp&&proposal.edge().toll()==null){
             var oldA=proposal.start();var oldB=proposal.end();
-            var a=startContact&&directFrom==null?surfaceContact(oldA,proposal.edge().alignment(),sorted,from,seams,halfWidth):oldA;
-            var b=endContact&&directTo==null?surfaceContact(oldB,proposal.edge().alignment(),sorted,to,seams,halfWidth):oldB;
+            var a=startContact&&directFrom==null?surfaceContact(oldA,proposal,sorted,from,seams,halfWidth):oldA;
+            var b=endContact&&directTo==null?surfaceContact(oldB,proposal,sorted,to,seams,halfWidth):oldB;
             if(!a.equals(oldA)||!b.equals(oldB)){
                 var chord=RoadCurve.line(oldA.position(),oldB.position());
                 boolean straight=proposal.edge().out().distance(chord.out())<1e-6&&proposal.edge().in().distance(chord.in())<1e-6;
@@ -120,6 +120,15 @@ public final class RoadJunctions {
                     straight?snapped.in():shiftedControl(proposal.edge().in(),oldB.position(),b.position()));
             }
         }
+        // Record all moved sections in the same reversible topology change as
+        // the cuts. Never publish an intermediate, half-moved work seam.
+        var originals=new HashMap<UUID,RoadGraph.Segment>();
+        var adjusted=StraightJunctions.adjust(proposal,sorted,seams);
+        for(int i=0;i<sorted.size();i++)if(adjusted.get(i)!=sorted.get(i)){
+            originals.put(sorted.get(i).edge().id(),sorted.get(i));
+            cuts.put(adjusted.get(i),new ArrayList<>());
+        }
+        sorted=adjusted;
         if(startContact&&endContact)proposal=continueMarkings(List.of(proposal),sorted).get(0);
         var departure=ramp&&startContact&&proposal.start().socket()==null?LaneJunctions.find(proposal.start(),sorted,from):directFrom;
         var arrival=ramp&&endContact&&proposal.end().socket()==null?LaneJunctions.find(proposal.end(),sorted,to):directTo;
@@ -139,7 +148,7 @@ public final class RoadJunctions {
                     h.proposed>1-EPS&&arrival!=null&&s.equals(arrival.host()))continue;
                 var n=endpoint(s,h.known);
                 boolean reuseSeam=false;
-                if(n==null&&!seams.isEmpty()&&endpoint(proposal,h.proposed)==null&&proposal.start().position().distance(h.point)>halfWidth
+                if(n==null&&!seams.isEmpty()&&!(StraightJunctions.linear(proposal)&&StraightJunctions.linear(s))&&endpoint(proposal,h.proposed)==null&&proposal.start().position().distance(h.point)>halfWidth
                         &&proposal.end().position().distance(h.point)>halfWidth){
                     var seam=JunctionContacts.nearbySeam(s,h.known,h.point,halfWidth,seams);
                     if(seam!=null&&own.stream().noneMatch(c->c.node.id().equals(seam.id())&&Math.abs(c.t-h.proposed)>EPS)){
@@ -158,7 +167,8 @@ public final class RoadJunctions {
         }
         var proposed=parts(proposal,own);var after=new ArrayList<>(proposed);
         for(var entry:cuts.entrySet())after.addAll(parts(entry.getKey(),entry.getValue()));
-        var layout=new Layout(List.copyOf(cuts.keySet()),List.copyOf(after),List.copyOf(hubs),proposed.get(proposed.size()-1).end());
+        var before=cuts.keySet().stream().map(s->originals.getOrDefault(s.edge().id(),s)).toList();
+        var layout=new Layout(before,List.copyOf(after),List.copyOf(hubs),proposed.get(proposed.size()-1).end());
         if(ramp)layout=RampSections.apply(layout,nearby,departure,arrival,options,rampRoute);
         return singleSide||hubs.stream().anyMatch(RoadGraph.Node::oneSide)
             ?singleSideContacts(layout,proposal,nearby,startContact,endContact,singleSide):layout;
@@ -220,8 +230,9 @@ public final class RoadJunctions {
     private static Point3 shiftedControl(Point3 control,Point3 old,Point3 next){
         return RoadFixtures.offset(control,next.x()-old.x(),next.y()-old.y(),next.z()-old.z());
     }
-    private static RoadGraph.Node surfaceContact(RoadGraph.Node anchor,UUID alignment,List<RoadGraph.Segment> roads,LaneJunctions.Choice choice,Set<UUID> seams,double halfWidth){
+    private static RoadGraph.Node surfaceContact(RoadGraph.Node anchor,RoadGraph.Segment branch,List<RoadGraph.Segment> roads,LaneJunctions.Choice choice,Set<UUID> seams,double halfWidth){
         if(anchor.socket()!=null||anchor.curveCut())return anchor;
+        var alignment=branch.edge().alignment();
         var p=anchor.position();
         for(var road:roads)for(var n:List.of(road.start(),road.end()))
             if(n.id().equals(anchor.id())||n.position().distance(p)<1e-6)return n;
@@ -269,9 +280,20 @@ public final class RoadJunctions {
                     double square=across.x()*across.x()+across.z()*across.z();
                     double lateral=square<1e-12?Double.NaN:((p.x()-low.x())*across.x()+(p.z()-low.z())*across.z())/square;
                     double margin=.035/Math.sqrt(square);
-                    if(lateral>=-margin&&lateral<=1+margin&&Math.abs(p.y()-low.mix(high,lateral).y()-band.height())<=.06){
+                    if(!(lateral>=-margin&&lateral<=1+margin)){left=right;continue;}
+                    // A road drawn on the road datum can end inside its raised
+                    // footway. The deck top and the datum are two distinct tests.
+                    double above=p.y()-low.mix(high,lateral).y();
+                    boolean straight=StraightJunctions.linear(host)&&StraightJunctions.linear(branch);
+                    boolean onBase=band.raisedPaving()&&Math.abs(above)<1e-6&&dist<=physicalHalf+1e-6
+                            &&host.edge().profile().roadClass()==CrossSection.RoadClass.ORDINARY
+                            &&branch.edge().profile().roadClass()==CrossSection.RoadClass.ORDINARY;
+                    if(straight&&choice==null&&dist>physicalHalf+1e-6){left=right;continue;}
+                    if(Math.abs(above-band.height())<=.06||onBase){
+                        var meeting=straight?StraightJunctions.terminal(host,branch,anchor,roads,seams):null;
+                        if(meeting!=null){target=anchor.moved(meeting);best=dist;break;}
                         var existing=endpoint(host,t);
-                        if(existing==null)existing=JunctionContacts.nearbySeam(host,t,center,halfWidth,seams);
+                        if(existing==null&&!straight)existing=JunctionContacts.nearbySeam(host,t,center,halfWidth,seams);
                         target=existing==null?anchor.moved(center):existing;best=dist;break;
                     }
                     left=right;
@@ -321,7 +343,9 @@ public final class RoadJunctions {
     private record Mouth(double from,double to){}
     private static List<Mouth> protectedMouths(RoadGraph.Segment road,Collection<RoadGraph.Segment> nearby){
         var spans=new ArrayList<Mouth>();var ribbon=road.ribbon();
-        for(var peer:nearby){
+        // Include a pre-existing dead end on the proposed carriageway before
+        // allocating work sections, or the work cut itself can occupy the T.
+        for(var peer:StraightJunctions.terminals(road,List.copyOf(nearby))){
             if(!peer.edge().rail().sources().isEmpty()||peer.edge().interchange()!=null||peer.edge().alignment().equals(road.edge().alignment()))continue;
             for(var hit:intersections(road.curve(),peer.curve())){
                 var u=road.curve().tangent(hit.proposed);var v=peer.curve().tangent(hit.known);
@@ -616,6 +640,12 @@ public final class RoadJunctions {
         return hub(node,segments,extend,null,false);
     }
     private static Hub hub(RoadGraph.Node n,Collection<RoadGraph.Segment> segments,java.util.function.UnaryOperator<Arm> extend,ClassicSignRoutes.Group turnGroup,boolean signsNeeded){
+        return hub(n,segments,extend,turnGroup,signsNeeded,null);
+    }
+    static Hub withRingWalk(RoadGraph.Node node,List<RoadGraph.Segment> roads,java.util.function.UnaryOperator<Arm> extend,RoundaboutWalks.Port walk){
+        return hub(node,roads,extend,null,false,walk);
+    }
+    private static Hub hub(RoadGraph.Node n,Collection<RoadGraph.Segment> segments,java.util.function.UnaryOperator<Arm> extend,ClassicSignRoutes.Group turnGroup,boolean signsNeeded,RoundaboutWalks.Port walk){
         var arms=segments.stream().map(s->Arm.at(s,n)).sorted(Comparator.comparingDouble(a->Math.atan2(a.z,a.x))).toList();
         if(arms.size()<3)return null;
         var cuts=new HashMap<UUID,Double>();var ring=new ArrayList<Point3>();var turns=new ArrayList<Turn>();
@@ -624,6 +654,7 @@ public final class RoadJunctions {
             cuts.merge(a.segment.edge().id(),mouth.firstCut(),Math::max);
             cuts.merge(b.segment.edge().id(),mouth.secondCut(),Math::max);
         }
+        RoundaboutWalks.trim(arms,cuts);
         for(var a:arms){
             double d=cuts.get(a.segment.edge().id());
             if(d<=EPS||d>=a.ribbon.length()-1e-6)return null;
@@ -636,11 +667,20 @@ public final class RoadJunctions {
         // triangular grass notches inside that intersection.
         boolean singlePoint=arms.size()==6&&arms.stream().allMatch(a->
                 a.segment.edge().interchange()!=null&&a.segment.edge().interchange().style()==InterchangeLayout.Style.SPUI);
+        if(walk!=null)for(int i=0;i<arms.size();i++){
+            var arc=walk.corners.get(arms.get(i).segment.edge().id());
+            if(arc==null)continue;
+            ring.set(2*i+1,arc.get(0));ring.set((2*i+2)%ring.size(),arc.get(arc.size()-1));
+        }
         var outline=new ArrayList<Point3>();
         for(int i=0;i<arms.size();i++){
             var one=arms.get(i);var two=arms.get((i+1)%arms.size());
             var p=ring.get(2*i+1);var q=ring.get((2*i+2)%ring.size());
             outline.add(ring.get(2*i));outline.add(p);
+            if(walk!=null){
+                var arc=walk.corners.get(one.segment.edge().id());
+                if(arc!=null){outline.addAll(arc.subList(1,arc.size()-1));continue;}
+            }
             double det=cross(one.x,one.z,two.x,two.z);
             if(det<EPS||singlePoint)continue;
             double dx=q.x()-p.x(),dz=q.z()-p.z();
@@ -658,6 +698,7 @@ public final class RoadJunctions {
             if(Math.abs(area)>EPS)faces.add(new RoadEnvelope.Deck(n.position(),a,b,clearance,0));
         }
         var sideArms=sideBranches(n,arms);
+        boolean estate=estateBranches(arms,sideArms);
         var sideBranch=sideArms.size()==1?sideArms.get(0):null;
         var receiving=new HashMap<UUID,List<Lane>>();
         for(var arm:arms)receiving.put(arm.segment.edge().id(),receivingLanes(arm,arms,n.rules()));
@@ -668,21 +709,29 @@ public final class RoadJunctions {
             for(var b:arms){
             var outgoing=lanes(b,false);if(outgoing.isEmpty())continue;
             var availableTargets=receiving.get(b.segment.edge().id());
-            String movement=movement(a,b);
+            boolean fromSide=sideArms.contains(a),toSide=sideArms.contains(b);
+            // A shallow driveway is still a turn, even below the street-to-
+            // street 45 degree threshold. Lane lists are in driver order.
+            boolean access=estate&&fromSide!=toSide;
+            // Site access turns to/from the kerb lane of the public road.
+            // Its index in driver order is zero in left-hand traffic.
+            boolean leftAccess=access&&AdvanceSigns.leftTraffic((fromSide?b:a).segment.edge().profile());
+            int kerbLane=leftAccess?0:incoming.size()-1;
+            String movement=access?(cross(-a.x,-a.z,b.x,b.z)>EPS?"右转":"左转"):movement(a,b);
             for(int i=0;i<incoming.size();i++){
                 var src=incoming.get(i);
-                var selected=availableTargets.isEmpty()?null:availableTargets.get(Math.min(availableTargets.size()-1,
+                var selected=availableTargets.isEmpty()?null:availableTargets.get(access&&fromSide
+                        ?(leftAccess?0:availableTargets.size()-1):Math.min(availableTargets.size()-1,
                         (int)((i+.5)*availableTargets.size()/incoming.size())));
                 for(int k=0;k<outgoing.size();k++){
                     var dst=outgoing.get(k);var key=new RoadGraph.TurnKey(a.starts?a.segment.edge().startPort():a.segment.edge().endPort(),src.id,
                         b.starts?b.segment.edge().startPort():b.segment.edge().endPort(),dst.id);
-                    boolean fromSide=sideArms.contains(a),toSide=sideArms.contains(b);
                     if(!sideArms.isEmpty()&&(a==b||fromSide&&toSide||!fromSide&&!toSide&&!movement.equals("直行")
                         ||fromSide&&!onBranchSide(b,dst.offset,a)||toSide&&!onBranchSide(a,src.offset,b)))continue;
                     boolean uTurnLane=sideArms.isEmpty()&&arms.size()==3&&incoming.size()>=2&&i==0&&available.contains("直行")
                         &&available.contains("右转")&&!available.contains("左转")&&!lanes(a,false).isEmpty();
                     boolean auto=dst.equals(selected)&&(!sideArms.isEmpty()
-                            ?movement.equals("直行")||movement.equals("右转")&&(fromSide||i==incoming.size()-1)
+                            ?movement.equals("直行")||movement.equals(leftAccess?"左转":"右转")&&(fromSide||i==kerbLane)
                             :uTurnLane?a==b:a!=b&&assigned(movement,i,incoming.size(),available));
                     turns.add(new Turn(key,movement,a.portal(cuts.get(a.segment.edge().id())).at(src.offset),
                         b.portal(cuts.get(b.segment.edge().id())).at(dst.offset),auto,n.rules().getOrDefault(key,auto)));
@@ -698,7 +747,7 @@ public final class RoadJunctions {
         if(signsNeeded)for(var arm:approachPaths)JunctionSigns.plan(arm,arms,sideBranch,turns,cuts.get(arm.segment.edge().id()),signRoutes.get(TrafficSignals.port(arm)),turnGroup,null,boards,signs,labels,furniture);
         if(arms.stream().allMatch(arm->arm.segment.edge().form()!=null&&arm.segment.edge().form().kind()==RoadForm.Kind.CLASSIC_ARM))
             return new Hub(n,Map.copyOf(cuts),List.of(),List.copyOf(turns),List.of(),List.copyOf(boards),List.copyOf(labels),List.copyOf(signs),List.copyOf(furniture));
-        var paint=JunctionMarkings.plan(approachPaths,cuts,turns,faces);
+        var paint=JunctionMarkings.plan(approachPaths,cuts,turns,faces,walk==null?Set.of():walk.corners.keySet());
         var paving=new ArrayList<RoadEnvelope.Deck>();
         for(var patch:paint)if(patch.kind()==JunctionMarkings.Kind.WALK){
             for(var tile:List.of(new RoadEnvelope.Deck(patch.a(),patch.b(),patch.c(),clearance,-2),
@@ -714,6 +763,10 @@ public final class RoadJunctions {
             }
         }
         faces.addAll(paving);
+        if(walk!=null){
+            faces.addAll(walk.deck);
+            var joined=new ArrayList<>(paint);joined.addAll(walk.paint);paint=List.copyOf(joined);
+        }
         // A left-turn lane can also allow a return without acquiring a second arrow.
         // Keep the authored markings and signs above independent of this traffic rule.
         if(!n.oneSide()&&n.socket()==null&&arms.size()<=4&&arms.stream().allMatch(RoadJunctions::streetArm))
@@ -807,6 +860,26 @@ public final class RoadJunctions {
         var sides=arms.stream().filter(a->a!=main&&a!=opposite).toList();
         return cross(main.x,main.z,sides.get(0).x,sides.get(0).z)*cross(main.x,main.z,sides.get(1).x,sides.get(1).z)<-EPS?sides:List.of();
     }
+    /** A site access is a split in the through road, not a public intersection.
+     * Use the saved access profile AND its role at this node. In particular a
+     * one-sided T, the far end of a drive, and a mixed four-arm junction are
+     * not site entrances. No migration of already built estates is needed. */
+    public static boolean estateEntrance(RoadGraph.Node node,Collection<RoadGraph.Segment> incident){
+        return !estateDrivePorts(node,incident).isEmpty();
+    }
+    /** Private-branch ports in the same UUID space as TurnKey.from/to. */
+    public static Set<UUID> estateDrivePorts(RoadGraph.Node node,Collection<RoadGraph.Segment> incident){
+        if(!node.oneSide())return Set.of();
+        var arms=incident.stream().filter(s->s.start().id().equals(node.id())||s.end().id().equals(node.id()))
+                .map(s->Arm.at(s,node)).toList();
+        var sides=sideBranches(node,arms);
+        if(!estateBranches(arms,sides))return Set.of();
+        return Set.copyOf(sides.stream().map(TrafficSignals::port).toList());
+    }
+    public static boolean estateBranches(List<Arm> arms,List<Arm> branches){
+        return !branches.isEmpty()&&arms.size()==branches.size()+2&&arms.stream().allMatch(a->
+                branches.contains(a)==a.segment.edge().profile().id().equals(CrossSection.ESTATE_DRIVE.id()));
+    }
     public static boolean onBranchSide(Arm arm,double offset,Arm branch){
         if(branch==null||arm.segment.edge().id().equals(branch.segment.edge().id()))return true;
         var st=arm.portal(0);return offset*(st.rightX()*branch.x+st.rightZ()*branch.z)>0;
@@ -829,6 +902,7 @@ public final class RoadJunctions {
     }
     private static void retainMainRoad(List<RoadFixtures.Part> parts,List<Arm> arms,List<Arm> branches,Map<UUID,Double> cuts){
         var branch=branches.get(0);
+        boolean estate=estateBranches(arms,branches);
         for(var arm:arms){
             if(branches.contains(arm))continue;
             var road=arm.segment();var profile=road.edge().profile();var ribbon=arm.ribbon();
@@ -859,9 +933,14 @@ public final class RoadJunctions {
                 double lateral=(center.x()-at.center().x())*at.rightX()+(center.z()-at.center().z())*at.rightZ();
                 if(branches.size()==1?(lateral-divider)*sign<=.01:centers.stream().anyMatch(d->d.contains(lateral,.01)))parts.add(part);
             }
-            for(var line:RoadPaint.strips(inside,profile,road.edge().paintPhase())){
+            // Keep the original paint phase and authored ranges inside the
+            // clipped mouth. Only the kerb-side line may open for a driveway.
+            var paint=estate?RoadPaint.estatePaint(road,inside):RoadPaint.strips(inside,profile,road.edge().paintPhase());
+            for(var line:paint){
                 double lateral=(line.left()+line.right())/2;
-                if(branches.size()==1?(lateral-divider)*sign>.20:centers.stream().noneMatch(d->d.contains(lateral,.25)))continue;
+                boolean retained=branches.size()==1?(lateral-divider)*sign<=.20:centers.stream().anyMatch(d->d.contains(lateral,.25));
+                if(!retained&&!estate)continue;
+                if(!retained&&!RoadPaint.internalMarking(profile,lateral))continue;
                 var a=line.a();var b=line.b();var up=new Point3(0,line.lift()-.004,0);
                 parts.add(new RoadFixtures.Part(a.at(lateral).add(up),b.at(lateral).add(up),line.right()-line.left(),.004,
                         0xff000000|line.color(),false,true,new Point3(a.rightX(),0,a.rightZ()),new Point3(b.rightX(),0,b.rightZ()),RoadFixtures.Surface.ROAD_MARKING));

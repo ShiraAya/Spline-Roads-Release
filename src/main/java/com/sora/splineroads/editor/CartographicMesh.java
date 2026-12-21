@@ -1,260 +1,482 @@
 package com.sora.splineroads.editor;
 
-import com.sora.splineroads.graph.*;
-import java.util.*;
-import java.io.*;
-import java.util.zip.*;
+import com.sora.splineroads.graph.CrossSection;
+import com.sora.splineroads.graph.JunctionMarkings;
+import com.sora.splineroads.graph.Point3;
+import com.sora.splineroads.graph.RoadEnvelope;
+import com.sora.splineroads.graph.RoadFixtures;
+import com.sora.splineroads.graph.RoadForm;
+import com.sora.splineroads.graph.RoadGraph;
+import com.sora.splineroads.graph.RoadJunctions;
+import com.sora.splineroads.graph.RoadPaint;
+import com.sora.splineroads.graph.RoadRibbon;
+import it.unimi.dsi.fastutil.ints.Int2FloatOpenHashMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap.Entry;
+import it.unimi.dsi.fastutil.objects.ObjectIterator;
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInput;
+import java.io.DataInputStream;
+import java.io.DataOutput;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.zip.DeflaterOutputStream;
+import java.util.zip.InflaterInputStream;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 
-/** Block-resolution samples of the visible meshes. The real level and its collision shapes stay independent. */
 final class CartographicMesh {
-    enum Material {
-        ASPHALT(Blocks.GRAY_CONCRETE), PAVING(Blocks.SMOOTH_STONE), RAILBED(Blocks.GRAVEL),
-        CONCRETE(Blocks.LIGHT_GRAY_CONCRETE), STEEL(Blocks.IRON_BLOCK), SOIL(Blocks.DIRT),
-        GREEN(Blocks.MOSS_BLOCK), LOG(Blocks.OAK_LOG), LEAVES(Blocks.OAK_LEAVES),
-        CHERRY(Blocks.CHERRY_LEAVES), GLASS(Blocks.LIGHT_GRAY_STAINED_GLASS), INK(Blocks.WHITE_CONCRETE);
-        final BlockState state;
-        Material(Block block){state=block.defaultBlockState();}
-    }
+   private static final int[] COLORS = new int[]{
+      -13289411, -6579050, -9211538, -4605522, -6182227, -9022150, -9860799, -9285321, -11372741, -3435354, -8350827, -1118486
+   };
+   final List<CartographicMesh.Face> faces = new ArrayList<>();
+   double minX = Double.POSITIVE_INFINITY;
+   double minY = this.minX;
+   double minZ = this.minX;
+   double maxX = -this.minX;
+   double maxY = -this.minX;
+   double maxZ = -this.minX;
+   static final int FORMAT = 6;
+   private static final CartographicMesh.Material[] MATERIALS = CartographicMesh.Material.values();
+   private final Map<Long, List<CartographicMesh.Face>> byChunk = new HashMap<>();
 
-    record Face(RoadEnvelope.Deck triangle,Material material,int color,boolean groundMarking){}
-    private static final int[] COLORS={0xff35383d,0xff9b9c96,0xff73716e,0xffb9b9ae,0xffa1aaad,0xff76553a,
-        0xff698941,0xff725137,0xff52773b,0xffcb94a6,0xff809395,0xffeeeeea};
-    final List<Face> faces=new ArrayList<>();
-    double minX=Double.POSITIVE_INFINITY,minY=minX,minZ=minX,maxX=-minX,maxY=-minX,maxZ=-minX;
-    static final int FORMAT=6;
-    private static final Material[] MATERIALS=Material.values();
-    byte[] encode() throws IOException {
-        var bytes=new ByteArrayOutputStream();
-        try(var out=new DataOutputStream(new BufferedOutputStream(new DeflaterOutputStream(bytes)))){
-            out.writeInt(FORMAT);out.writeInt(faces.size());
-            for(var f:faces){
-                var d=f.triangle();out.writeByte(f.material().ordinal()|(f.groundMarking()?0x80:0));out.writeInt(f.color());
-                for(var p:List.of(d.a(),d.b(),d.c())){out.writeDouble(p.x());out.writeDouble(p.y());out.writeDouble(p.z());}
-                out.writeFloat((float)d.thickness());
-            }
-        }
-        return bytes.toByteArray();
-    }
-    static CartographicMesh decode(byte[] bytes)throws IOException{
-        var mesh=new CartographicMesh();
-        try(var in=new DataInputStream(new BufferedInputStream(new InflaterInputStream(new ByteArrayInputStream(bytes))))){
-            if(in.readInt()!=FORMAT)throw new IOException("Road mesh version");
-            int count=in.readInt();if(count<0||count>1000000)throw new IOException("Road mesh size");
-            for(int i=0;i<count;i++){
-                int flags=in.readUnsignedByte(),m=flags&0x7f,rgb=in.readInt();
-                if(m>=MATERIALS.length)throw new IOException("Road material");
-                var a=point(in);var b=point(in);var c=point(in);float depth=in.readFloat();
-                if(!Float.isFinite(depth)||Math.abs(depth)>4096||Math.max(Math.abs(a.x()-b.x()),Math.abs(a.z()-b.z()))>4096
-                   ||Math.max(Math.abs(a.x()-c.x()),Math.abs(a.z()-c.z()))>4096)throw new IOException("Road face bounds");
-                mesh.add(new RoadEnvelope.Deck(a,b,c,0,-1,depth),MATERIALS[m],rgb,(flags&0x80)!=0);
-            }
-            if(in.read()!=-1)throw new IOException("Road mesh trailing data");
-        }
-        return mesh;
-    }
-    private static Point3 point(DataInputStream in)throws IOException{
-        double x=in.readDouble(),y=in.readDouble(),z=in.readDouble();
-        if(!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(z)||Math.abs(x)>30000016||Math.abs(z)>30000016||Math.abs(y)>8192)
-            throw new IOException("Road coordinate");
-        return new Point3(x,y,z);
-    }
-    private final Map<Long,List<Face>> byChunk=new HashMap<>();
-    Set<Long> chunks(){return byChunk.keySet();}
+   byte[] encode() throws IOException {
+      ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 
-    static CartographicMesh capture(SpatialRoads index,UUID id){
-        var mesh=new CartographicMesh();
-        var geometry=index.get(id);
-        var s=geometry.segment();var edge=s.edge();var profile=edge.profile();
-        for(var face:index.solid(id))mesh.add(face,Material.ASPHALT,0);
-        var form=edge.surfaceForm();
-        if(form!=null&&!form.faces().isEmpty()){
-            var o=s.start().position();
-            for(var f:form.faces()){
-                var material=switch(f.layer()){
-                    case PAINT -> Material.INK;
-                    case DECK,BUS_PAVEMENT,CYCLE_PAVEMENT -> Material.ASPHALT;
-                    case WALK -> Material.PAVING;
-                    case SOIL -> Material.SOIL;
-                    case LEAVES -> Material.GREEN;
-                    case WALL -> Material.CONCRETE;
-                    case METAL -> Material.STEEL;
-                };
-                if(material!=null){
-                    var face=new RoadEnvelope.Deck(o.add(f.a()),o.add(f.b()),o.add(f.c()),0,-1,Math.max(.018,f.solidDepth()));
-                    mesh.add(face,material,material==Material.INK?f.color():COLORS[material.ordinal()],form.groundMarking(f));
-                }
+      try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new DeflaterOutputStream(bytes)))) {
+         out.writeInt(6);
+         out.writeInt(this.faces.size());
+
+         for (CartographicMesh.Face f : this.faces) {
+            RoadEnvelope.Deck d = f.triangle();
+            out.writeByte(f.material().ordinal() | (f.groundMarking() ? 128 : 0));
+            out.writeInt(f.color());
+
+            for (Point3 p : List.of(d.a(), d.b(), d.c())) {
+               out.writeDouble(p.x());
+               out.writeDouble(p.y());
+               out.writeDouble(p.z());
             }
-        }else{
-            var path=index.ribbon(id);
-            double left=-profile.width()/2;
-            for(var band:profile.bands()){
-                double right=left+band.width();
-                var material=switch(band.kind()){
-                    case WALK -> Material.PAVING;
-                    case PLANTING -> Material.GREEN;
-                    case RAILBED -> Material.RAILBED;
-                    case BARRIER,NOISE_WALL,MEDIAN,CURB -> Material.CONCRETE;
-                    default -> Material.ASPHALT;
-                };
-                if(material!=null){
-                    Point3 previousLeft=null,previousRight=null;double previousMeter=0;
-                    double center=(left+right)/2;
-                    for(var row:path.stations()){
-                        var frame=path.band(row,center);
-                        var lift=new Point3(0,band.height(),0);
-                        var a=frame.at(left).add(lift);var b=frame.at(right).add(lift);
-                        if(previousLeft!=null){
-                            var surface=path.asphaltSurface(band,(previousMeter+row.length())/2,center)?Material.ASPHALT:material;
-                            mesh.face(previousLeft,previousRight,b,.20,surface);
-                            mesh.face(previousLeft,b,a,.20,surface);
-                        }
-                        previousLeft=a;previousRight=b;previousMeter=row.length();
-                    }
-                }
-                left=right;
+
+            out.writeFloat((float)d.thickness());
+         }
+      }
+
+      return bytes.toByteArray();
+   }
+
+   static CartographicMesh decode(byte[] bytes) throws IOException {
+      CartographicMesh mesh = new CartographicMesh();
+
+      try (DataInputStream in = new DataInputStream(new BufferedInputStream(new InflaterInputStream(new ByteArrayInputStream(bytes))))) {
+         if (in.readInt() != 6) {
+            throw new IOException("Road mesh version");
+         }
+
+         int count = in.readInt();
+         if (count < 0 || count > 1000000) {
+            throw new IOException("Road mesh size");
+         }
+
+         for (int i = 0; i < count; i++) {
+            int flags = in.readUnsignedByte();
+            int m = flags & 127;
+            int rgb = in.readInt();
+            if (m >= MATERIALS.length) {
+               throw new IOException("Road material");
             }
-            for(var stripe:RoadPaint.strips(s,geometry.ribbon(),path)){
-                var lift=new Point3(0,stripe.lift()+.06,0);var a=stripe.a();var b=stripe.b();
-                var al=a.at(stripe.left()).add(lift);var ar=a.at(stripe.right()).add(lift);
-                var bl=b.at(stripe.left()).add(lift);var br=b.at(stripe.right()).add(lift);
-                mesh.add(new RoadEnvelope.Deck(al,ar,br,0,-1,.01),Material.INK,stripe.color());
-                mesh.add(new RoadEnvelope.Deck(al,br,bl,0,-1,.01),Material.INK,stripe.color());
+
+            Point3 a = point(in);
+            Point3 b = point(in);
+            Point3 c = point(in);
+            float depth = in.readFloat();
+            if (!Float.isFinite(depth)
+               || Math.abs(depth) > 4096.0F
+               || Math.max(Math.abs(a.x() - b.x()), Math.abs(a.z() - b.z())) > 4096.0
+               || Math.max(Math.abs(a.x() - c.x()), Math.abs(a.z() - c.z())) > 4096.0) {
+               throw new IOException("Road face bounds");
             }
-        }
-        var hubs=new HashSet<RoadJunctions.Hub>();index.gatherHubs(geometry,hubs);
-        for(var hub:hubs){
-            for(var face:hub.deck())if(face.strip()!=-2)mesh.add(face,Material.ASPHALT);
-            for(var patch:hub.paint()){
-                var material=switch(patch.kind()){
-                    case WALK -> Material.PAVING;
-                    case CURB -> Material.CONCRETE;
-                    default -> Material.INK;
-                };
-                int color=switch(patch.kind()){
-                    case TACTILE -> 0xffe1b849;
-                    case TACTILE_RIDGE -> 0xffe7c363;
-                    default -> COLORS[material.ordinal()];
-                };
-                double lift=material==Material.INK?.06:0;
-                var up=new Point3(0,lift,0);
-                var a=patch.a().add(up);var b=patch.b().add(up);var c=patch.c().add(up);var d=patch.d().add(up);
-                mesh.add(new RoadEnvelope.Deck(a,b,c,0,-1,.02),material,color);
-                if(!a.equals(d))mesh.add(new RoadEnvelope.Deck(a,c,d,0,-1,.02),material,color);
-            }
-        }
-        for(var part:index.fixtures(id)){
-            if(!part.visible()||part.height()<.055&&part.width()<.12)continue;
-            var material=switch(part.surface()){
-                case METAL,SIGN_METAL -> Material.STEEL;
-                case GLASS -> Material.GLASS;
-                case SOIL -> Material.SOIL;
-                case LEAVES,OAK_LEAVES,SPRUCE_LEAVES,BIRCH_LEAVES -> Material.LEAVES;
-                case CHERRY_LEAVES -> Material.CHERRY;
-                case OAK_LOG,BIRCH_LOG,SPRUCE_LOG,CHERRY_LOG -> Material.LOG;
-                case PAINT,ROAD_MARKING,SIGN_BOARD,TOLL_STRUCTURE -> part.solid()||part.height()>.09?Material.CONCRETE:null;
-                case CONCRETE -> Material.CONCRETE;
-                case ROAD_PAVEMENT -> Material.ASPHALT;
-                case LAMP,TOLL_BEACON -> Material.PAVING;
+
+            mesh.add(new RoadEnvelope.Deck(a, b, c, 0.0, -1, depth), MATERIALS[m], rgb, (flags & 128) != 0);
+         }
+
+         if (in.read() != -1) {
+            throw new IOException("Road mesh trailing data");
+         }
+      }
+
+      return mesh;
+   }
+
+   private static Point3 point(DataInputStream in) throws IOException {
+      double x = in.readDouble();
+      double y = in.readDouble();
+      double z = in.readDouble();
+      if (Double.isFinite(x)
+         && Double.isFinite(y)
+         && Double.isFinite(z)
+         && !(Math.abs(x) > 3.0000016E7)
+         && !(Math.abs(z) > 3.0000016E7)
+         && !(Math.abs(y) > 8192.0)) {
+         return new Point3(x, y, z);
+      } else {
+         throw new IOException("Road coordinate");
+      }
+   }
+
+   Set<Long> chunks() {
+      return this.byChunk.keySet();
+   }
+
+   static CartographicMesh capture(SpatialRoads index, UUID id) {
+      CartographicMesh mesh = new CartographicMesh();
+      SpatialRoads.Geometry geometry = index.get(id);
+      RoadGraph.Segment s = geometry.segment();
+      RoadGraph.Edge edge = s.edge();
+      CrossSection profile = edge.profile();
+
+      for (RoadEnvelope.Deck face : index.solid(id)) {
+         mesh.add(face, CartographicMesh.Material.ASPHALT, 0);
+      }
+
+      RoadForm form = edge.surfaceForm();
+      if (form != null && !form.faces().isEmpty()) {
+         Point3 o = s.start().position();
+
+         for (RoadForm.Face f : form.faces()) {
+            CartographicMesh.Material material = switch (f.layer()) {
+               case PAINT -> CartographicMesh.Material.INK;
+               case DECK, BUS_PAVEMENT, CYCLE_PAVEMENT -> CartographicMesh.Material.ASPHALT;
+               case WALK -> CartographicMesh.Material.PAVING;
+               case SOIL -> CartographicMesh.Material.SOIL;
+               case LEAVES -> CartographicMesh.Material.GREEN;
+               case WALL -> CartographicMesh.Material.CONCRETE;
+               case METAL -> CartographicMesh.Material.STEEL;
             };
-            if(material==null)continue;
-            boolean marking=part.surface()==RoadFixtures.Surface.ROAD_MARKING;
-            var top=part.top();
-            double depth=Math.max(.05,part.height()*(part.up()==null?1:Math.abs(part.up().y())));
-            int color=part.surface()==RoadFixtures.Surface.ROAD_PAVEMENT?0:part.color();
-            mesh.add(new RoadEnvelope.Deck(top.get(0),top.get(1),top.get(2),0,-1,depth),material,color,marking);
-            mesh.add(new RoadEnvelope.Deck(top.get(0),top.get(2),top.get(3),0,-1,depth),material,color,marking);
-            if(part.up()!=null&&Math.hypot(part.up().x(),part.up().z())>.01){
-                var bottom=part.bottom();
-                for(int i=0;i<4;i++){
-                    int j=(i+1)%4;
-                    mesh.add(new RoadEnvelope.Deck(bottom.get(i),bottom.get(j),top.get(j),0,-1,.05),material,COLORS[material.ordinal()],marking);
-                    mesh.add(new RoadEnvelope.Deck(bottom.get(i),top.get(j),top.get(i),0,-1,.05),material,COLORS[material.ordinal()],marking);
-                }
+            if (material != null) {
+               RoadEnvelope.Deck face = new RoadEnvelope.Deck(o.add(f.a()), o.add(f.b()), o.add(f.c()), 0.0, -1, Math.max(0.018, f.solidDepth()));
+               mesh.add(face, material, material == CartographicMesh.Material.INK ? f.color() : COLORS[material.ordinal()], form.groundMarking(f));
             }
-        }
-        return mesh;
-    }
-    private void face(Point3 a,Point3 b,Point3 c,double depth,Material material){
-        add(new RoadEnvelope.Deck(a,b,c,0,-1,depth),material);
-    }
-    private void add(RoadEnvelope.Deck d,Material material){add(d,material,COLORS[material.ordinal()]);}
-    private void add(RoadEnvelope.Deck d,Material material,int color){add(d,material,color,material==Material.INK);}
-    private void add(RoadEnvelope.Deck d,Material material,int color,boolean groundMarking){
-        var a=d.a();var b=d.b();var c=d.c();
-        int west=(int)Math.floor(Math.min(a.x(),Math.min(b.x(),c.x())));
-        int east=(int)Math.ceil(Math.max(a.x(),Math.max(b.x(),c.x())))-1;
-        int north=(int)Math.floor(Math.min(a.z(),Math.min(b.z(),c.z())));
-        int south=(int)Math.ceil(Math.max(a.z(),Math.max(b.z(),c.z())))-1;
-        var face=new Face(d,material,color,groundMarking);faces.add(face);
-        minX=Math.min(minX,Math.min(a.x(),Math.min(b.x(),c.x())));maxX=Math.max(maxX,Math.max(a.x(),Math.max(b.x(),c.x())));
-        minY=Math.min(minY,Math.min(a.y(),Math.min(b.y(),c.y()))-d.thickness());maxY=Math.max(maxY,Math.max(a.y(),Math.max(b.y(),c.y())));
-        minZ=Math.min(minZ,Math.min(a.z(),Math.min(b.z(),c.z())));maxZ=Math.max(maxZ,Math.max(a.z(),Math.max(b.z(),c.z())));
-        if(material==Material.INK)return;
-        for(int x=west>>4;x<=east>>4;x++)for(int z=north>>4;z<=south>>4;z++)
-            byChunk.computeIfAbsent(ChunkPos.asLong(x,z),k->new ArrayList<>()).add(face);
-    }
+         }
+      } else {
+         RoadRibbon path = index.ribbon(id);
+         double left = -profile.width() / 2.0;
 
-    static final class Tile {
-        private final Int2ObjectOpenHashMap<Material> cells=new Int2ObjectOpenHashMap<>();
-        final int[] tops=new int[256];
-        int highest=Integer.MIN_VALUE, lowest=Integer.MAX_VALUE;
-        Tile(long chunk,List<CartographicMesh> meshes){
-            Arrays.fill(tops,Integer.MIN_VALUE);
-            var pos=new ChunkPos(chunk);
-            var elevations=new it.unimi.dsi.fastutil.ints.Int2FloatOpenHashMap();
-            elevations.defaultReturnValue(Float.NEGATIVE_INFINITY);
-            for(var m:meshes)for(var face:m.byChunk.getOrDefault(chunk,List.of()))raster(pos,face,elevations);
-        }
-        private void raster(ChunkPos pos,Face f,it.unimi.dsi.fastutil.ints.Int2FloatOpenHashMap elevations){
-            var d=f.triangle();var a=d.a();var b=d.b();var c=d.c();
-            int west=Math.max(pos.getMinBlockX(),(int)Math.floor(Math.min(a.x(),Math.min(b.x(),c.x()))));
-            int east=Math.min(pos.getMaxBlockX(),(int)Math.ceil(Math.max(a.x(),Math.max(b.x(),c.x())))-1);
-            int north=Math.max(pos.getMinBlockZ(),(int)Math.floor(Math.min(a.z(),Math.min(b.z(),c.z()))));
-            int south=Math.min(pos.getMaxBlockZ(),(int)Math.ceil(Math.max(a.z(),Math.max(b.z(),c.z())))-1);
-            for(int z=north;z<=south;z++)for(int x=west;x<=east;x++){
-                var heights=d.heights(x,z,x+1,z+1);
-                if(heights==null)continue;
-                int top=(int)Math.ceil(heights[1]-1e-6)-1;
-                int bottom=(int)Math.floor(heights[0]-Math.max(d.thickness(),.05)+1e-6);
-                int column=((z&15)<<4)|(x&15);
-                tops[column]=Math.max(tops[column],top);
-                highest=Math.max(highest,top);lowest=Math.min(lowest,bottom);
-                for(int y=bottom;y<=top;y++){
-                    int cell=(y<<8)|column;
-                    var old=cells.get(cell);
-                    float elevation=(float)Math.min(y+1,heights[1]);
-                    float previous=elevations.get(cell);
-                    if(elevation>previous||elevation==previous&&(old==null||f.material().ordinal()>old.ordinal())){
-                        cells.put(cell,f.material());elevations.put(cell,elevation);
-                    }
-                }
+         for (CrossSection.Band band : profile.bands()) {
+            double right = left + band.width();
+
+            CartographicMesh.Material material = switch (band.kind()) {
+               case WALK -> CartographicMesh.Material.PAVING;
+               case PLANTING -> CartographicMesh.Material.GREEN;
+               case RAILBED -> CartographicMesh.Material.RAILBED;
+               case BARRIER, NOISE_WALL, MEDIAN, CURB -> CartographicMesh.Material.CONCRETE;
+               default -> CartographicMesh.Material.ASPHALT;
+            };
+            if (material != null) {
+               Point3 previousLeft = null;
+               Point3 previousRight = null;
+               double previousMeter = 0.0;
+               double center = (left + right) / 2.0;
+
+               for (RoadRibbon.Station row : path.stations()) {
+                  RoadRibbon.Station frame = path.band(row, center);
+                  Point3 lift = new Point3(0.0, band.height(), 0.0);
+                  Point3 a = frame.at(left).add(lift);
+                  Point3 b = frame.at(right).add(lift);
+                  if (previousLeft != null) {
+                     CartographicMesh.Material surface = path.asphaltSurface(band, (previousMeter + row.length()) / 2.0, center)
+                        ? CartographicMesh.Material.ASPHALT
+                        : material;
+                     mesh.face(previousLeft, previousRight, b, 0.2, surface);
+                     mesh.face(previousLeft, b, a, 0.2, surface);
+                  }
+
+                  previousLeft = a;
+                  previousRight = b;
+                  previousMeter = row.length();
+               }
             }
-        }
-        void write(DataOutput out)throws IOException{
-            out.writeInt(cells.size());
-            for(var it=cells.int2ObjectEntrySet().fastIterator();it.hasNext();){
-                var e=it.next();out.writeInt(e.getIntKey());out.writeByte(e.getValue().ordinal());
+
+            left = right;
+         }
+
+         for (RoadPaint.Strip stripe : RoadPaint.strips(s, geometry.ribbon(), path)) {
+            Point3 lift = new Point3(0.0, stripe.lift() + 0.06, 0.0);
+            RoadRibbon.Station a = stripe.a();
+            RoadRibbon.Station b = stripe.b();
+            Point3 al = a.at(stripe.left()).add(lift);
+            Point3 ar = a.at(stripe.right()).add(lift);
+            Point3 bl = b.at(stripe.left()).add(lift);
+            Point3 br = b.at(stripe.right()).add(lift);
+            mesh.add(new RoadEnvelope.Deck(al, ar, br, 0.0, -1, 0.01), CartographicMesh.Material.INK, stripe.color());
+            mesh.add(new RoadEnvelope.Deck(al, br, bl, 0.0, -1, 0.01), CartographicMesh.Material.INK, stripe.color());
+         }
+      }
+
+      HashSet<RoadJunctions.Hub> hubs = new HashSet<>();
+      index.gatherHubs(geometry, hubs);
+
+      for (RoadJunctions.Hub hub : hubs) {
+         if (hub.node().oneSide() && !hub.boards().isEmpty() && !profile.id().equals(CrossSection.ESTATE_DRIVE.id())) {
+            List<RoadGraph.Segment> arms = hub.cuts().keySet().stream().map(index::get).filter(Objects::nonNull).map(SpatialRoads.Geometry::segment).toList();
+            if (arms.stream().noneMatch(ax -> ax.edge().id().compareTo(id) < 0 && !ax.edge().profile().id().equals(CrossSection.ESTATE_DRIVE.id()))
+               && RoadJunctions.estateEntrance(hub.node(), arms)) {
+               mesh.fixtures(hub.boards());
             }
-        }
-        Tile(DataInput in)throws IOException{
-            Arrays.fill(tops,Integer.MIN_VALUE);
-            int count=in.readInt();if(count<0||count>256*4096)throw new IOException("Road tile size");
-            for(int i=0;i<count;i++){
-                int k=in.readInt(),m=in.readUnsignedByte(),y=k>>8;
-                if(m>=MATERIALS.length||Math.abs(y)>8192)throw new IOException("Road tile cell");
-                cells.put(k,MATERIALS[m]);tops[k&255]=Math.max(tops[k&255],y);
-                highest=Math.max(highest,y);lowest=Math.min(lowest,y);
+         }
+
+         for (RoadEnvelope.Deck face : hub.deck()) {
+            if (face.strip() != -2) {
+               mesh.add(face, CartographicMesh.Material.ASPHALT);
             }
-        }
-        BlockState at(int x,int y,int z){
-            if(y<lowest||y>highest)return null;
-            var material=cells.get((y<<8)|((z&15)<<4)|(x&15));
-            return material==null?null:material.state;
-        }
-    }
+         }
+
+         for (JunctionMarkings.Patch patch : hub.paint()) {
+            CartographicMesh.Material material = switch (patch.kind()) {
+               case WALK -> CartographicMesh.Material.PAVING;
+               case CURB, WALK_WALL, DIVIDER -> CartographicMesh.Material.CONCRETE;
+               case GREEN_DIVIDER -> CartographicMesh.Material.GREEN;
+               default -> CartographicMesh.Material.INK;
+            };
+
+            int color = switch (patch.kind()) {
+               case TACTILE -> -1984439;
+               case TACTILE_RIDGE -> -1588381;
+               default -> COLORS[material.ordinal()];
+            };
+            double lift = material == CartographicMesh.Material.INK ? 0.06 : 0.0;
+            Point3 up = new Point3(0.0, lift, 0.0);
+            Point3 a = patch.a().add(up);
+            Point3 b = patch.b().add(up);
+            Point3 c = patch.c().add(up);
+            Point3 d = patch.d().add(up);
+            mesh.add(new RoadEnvelope.Deck(a, b, c, 0.0, -1, 0.02), material, color);
+            if (!a.equals(d)) {
+               mesh.add(new RoadEnvelope.Deck(a, c, d, 0.0, -1, 0.02), material, color);
+            }
+         }
+      }
+
+      mesh.fixtures(index.fixtures(id));
+      return mesh;
+   }
+
+   private void fixtures(List<RoadFixtures.Part> parts) {
+      for (RoadFixtures.Part part : parts) {
+         if (part.visible() && (!(part.height() < 0.055) || !(part.width() < 0.12))) {
+            CartographicMesh.Material material = switch (part.surface()) {
+               case METAL, SIGN_METAL -> CartographicMesh.Material.STEEL;
+               case GLASS -> CartographicMesh.Material.GLASS;
+               case SOIL -> CartographicMesh.Material.SOIL;
+               case LEAVES, OAK_LEAVES, SPRUCE_LEAVES, BIRCH_LEAVES -> CartographicMesh.Material.LEAVES;
+               case CHERRY_LEAVES -> CartographicMesh.Material.CHERRY;
+               case OAK_LOG, BIRCH_LOG, SPRUCE_LOG, CHERRY_LOG -> CartographicMesh.Material.LOG;
+               case PAINT, ROAD_MARKING, SIGN_BOARD, TOLL_STRUCTURE -> !part.solid() && !(part.height() > 0.09) ? null : CartographicMesh.Material.CONCRETE;
+               case CONCRETE -> CartographicMesh.Material.CONCRETE;
+               case ROAD_PAVEMENT -> CartographicMesh.Material.ASPHALT;
+               case LAMP, TOLL_BEACON -> CartographicMesh.Material.PAVING;
+            };
+            if (material != null) {
+               boolean marking = part.surface() == RoadFixtures.Surface.ROAD_MARKING;
+               List<Point3> top = part.top();
+               double depth = Math.max(0.05, part.height() * (part.up() == null ? 1.0 : Math.abs(part.up().y())));
+               int color = part.surface() == RoadFixtures.Surface.ROAD_PAVEMENT ? 0 : part.color();
+               this.add(new RoadEnvelope.Deck(top.get(0), top.get(1), top.get(2), 0.0, -1, depth), material, color, marking);
+               this.add(new RoadEnvelope.Deck(top.get(0), top.get(2), top.get(3), 0.0, -1, depth), material, color, marking);
+               if (part.up() != null && Math.hypot(part.up().x(), part.up().z()) > 0.01) {
+                  List<Point3> bottom = part.bottom();
+
+                  for (int i = 0; i < 4; i++) {
+                     int j = (i + 1) % 4;
+                     this.add(new RoadEnvelope.Deck(bottom.get(i), bottom.get(j), top.get(j), 0.0, -1, 0.05), material, COLORS[material.ordinal()], marking);
+                     this.add(new RoadEnvelope.Deck(bottom.get(i), top.get(j), top.get(i), 0.0, -1, 0.05), material, COLORS[material.ordinal()], marking);
+                  }
+               }
+            }
+         }
+      }
+   }
+
+   private void face(Point3 a, Point3 b, Point3 c, double depth, CartographicMesh.Material material) {
+      this.add(new RoadEnvelope.Deck(a, b, c, 0.0, -1, depth), material);
+   }
+
+   private void add(RoadEnvelope.Deck d, CartographicMesh.Material material) {
+      this.add(d, material, COLORS[material.ordinal()]);
+   }
+
+   private void add(RoadEnvelope.Deck d, CartographicMesh.Material material, int color) {
+      this.add(d, material, color, material == CartographicMesh.Material.INK);
+   }
+
+   private void add(RoadEnvelope.Deck d, CartographicMesh.Material material, int color, boolean groundMarking) {
+      Point3 a = d.a();
+      Point3 b = d.b();
+      Point3 c = d.c();
+      int west = (int)Math.floor(Math.min(a.x(), Math.min(b.x(), c.x())));
+      int east = (int)Math.ceil(Math.max(a.x(), Math.max(b.x(), c.x()))) - 1;
+      int north = (int)Math.floor(Math.min(a.z(), Math.min(b.z(), c.z())));
+      int south = (int)Math.ceil(Math.max(a.z(), Math.max(b.z(), c.z()))) - 1;
+      CartographicMesh.Face face = new CartographicMesh.Face(d, material, color, groundMarking);
+      this.faces.add(face);
+      this.minX = Math.min(this.minX, Math.min(a.x(), Math.min(b.x(), c.x())));
+      this.maxX = Math.max(this.maxX, Math.max(a.x(), Math.max(b.x(), c.x())));
+      this.minY = Math.min(this.minY, Math.min(a.y(), Math.min(b.y(), c.y())) - d.thickness());
+      this.maxY = Math.max(this.maxY, Math.max(a.y(), Math.max(b.y(), c.y())));
+      this.minZ = Math.min(this.minZ, Math.min(a.z(), Math.min(b.z(), c.z())));
+      this.maxZ = Math.max(this.maxZ, Math.max(a.z(), Math.max(b.z(), c.z())));
+      if (material != CartographicMesh.Material.INK) {
+         for (int x = west >> 4; x <= east >> 4; x++) {
+            for (int z = north >> 4; z <= south >> 4; z++) {
+               this.byChunk.computeIfAbsent(ChunkPos.asLong(x, z), k -> new ArrayList<>()).add(face);
+            }
+         }
+      }
+   }
+
+   record Face(RoadEnvelope.Deck triangle, CartographicMesh.Material material, int color, boolean groundMarking) {
+      double lodLift() {
+         if (this.material != CartographicMesh.Material.ASPHALT && this.material != CartographicMesh.Material.PAVING) {
+            return (this.material == CartographicMesh.Material.GREEN || this.material == CartographicMesh.Material.CONCRETE)
+                  && this.triangle.thickness() < 0.05
+               ? 0.065
+               : 0.018;
+         } else {
+            return 0.055;
+         }
+      }
+   }
+
+   static enum Material {
+      ASPHALT(Blocks.GRAY_CONCRETE),
+      PAVING(Blocks.SMOOTH_STONE),
+      RAILBED(Blocks.GRAVEL),
+      CONCRETE(Blocks.LIGHT_GRAY_CONCRETE),
+      STEEL(Blocks.IRON_BLOCK),
+      SOIL(Blocks.DIRT),
+      GREEN(Blocks.MOSS_BLOCK),
+      LOG(Blocks.OAK_LOG),
+      LEAVES(Blocks.OAK_LEAVES),
+      CHERRY(Blocks.CHERRY_LEAVES),
+      GLASS(Blocks.LIGHT_GRAY_STAINED_GLASS),
+      INK(Blocks.WHITE_CONCRETE);
+
+      final BlockState state;
+
+      private Material(Block block) {
+         this.state = block.defaultBlockState();
+      }
+   }
+
+   static final class Tile {
+      private final Int2ObjectOpenHashMap<CartographicMesh.Material> cells = new Int2ObjectOpenHashMap();
+      final int[] tops = new int[256];
+      int highest = Integer.MIN_VALUE;
+      int lowest = Integer.MAX_VALUE;
+
+      Tile(long chunk, List<CartographicMesh> meshes) {
+         Arrays.fill(this.tops, Integer.MIN_VALUE);
+         ChunkPos pos = new ChunkPos(chunk);
+         Int2FloatOpenHashMap elevations = new Int2FloatOpenHashMap();
+         elevations.defaultReturnValue(Float.NEGATIVE_INFINITY);
+
+         for (CartographicMesh m : meshes) {
+            for (CartographicMesh.Face face : m.byChunk.getOrDefault(chunk, List.of())) {
+               this.raster(pos, face, elevations);
+            }
+         }
+      }
+
+      private void raster(ChunkPos pos, CartographicMesh.Face f, Int2FloatOpenHashMap elevations) {
+         RoadEnvelope.Deck d = f.triangle();
+         Point3 a = d.a();
+         Point3 b = d.b();
+         Point3 c = d.c();
+         int west = Math.max(pos.getMinBlockX(), (int)Math.floor(Math.min(a.x(), Math.min(b.x(), c.x()))));
+         int east = Math.min(pos.getMaxBlockX(), (int)Math.ceil(Math.max(a.x(), Math.max(b.x(), c.x()))) - 1);
+         int north = Math.max(pos.getMinBlockZ(), (int)Math.floor(Math.min(a.z(), Math.min(b.z(), c.z()))));
+         int south = Math.min(pos.getMaxBlockZ(), (int)Math.ceil(Math.max(a.z(), Math.max(b.z(), c.z()))) - 1);
+
+         for (int z = north; z <= south; z++) {
+            for (int x = west; x <= east; x++) {
+               double[] heights = d.heights(x, z, x + 1, z + 1);
+               if (heights != null) {
+                  int top = (int)Math.ceil(heights[1] - 1.0E-6) - 1;
+                  int bottom = (int)Math.floor(heights[0] - Math.max(d.thickness(), 0.05) + 1.0E-6);
+                  int column = (z & 15) << 4 | x & 15;
+                  this.tops[column] = Math.max(this.tops[column], top);
+                  this.highest = Math.max(this.highest, top);
+                  this.lowest = Math.min(this.lowest, bottom);
+
+                  for (int y = bottom; y <= top; y++) {
+                     int cell = y << 8 | column;
+                     CartographicMesh.Material old = (CartographicMesh.Material)this.cells.get(cell);
+                     float elevation = (float)Math.min((double)(y + 1), heights[1]);
+                     float previous = elevations.get(cell);
+                     if (elevation > previous || elevation == previous && (old == null || f.material().ordinal() > old.ordinal())) {
+                        this.cells.put(cell, f.material());
+                        elevations.put(cell, elevation);
+                     }
+                  }
+               }
+            }
+         }
+      }
+
+      void write(DataOutput out) throws IOException {
+         out.writeInt(this.cells.size());
+         ObjectIterator<Entry<CartographicMesh.Material>> it = this.cells.int2ObjectEntrySet().fastIterator();
+
+         while (it.hasNext()) {
+            Entry<CartographicMesh.Material> e = (Entry<CartographicMesh.Material>)it.next();
+            out.writeInt(e.getIntKey());
+            out.writeByte(((CartographicMesh.Material)e.getValue()).ordinal());
+         }
+      }
+
+      Tile(DataInput in) throws IOException {
+         Arrays.fill(this.tops, Integer.MIN_VALUE);
+         int count = in.readInt();
+         if (count >= 0 && count <= 1048576) {
+            for (int i = 0; i < count; i++) {
+               int k = in.readInt();
+               int m = in.readUnsignedByte();
+               int y = k >> 8;
+               if (m >= CartographicMesh.MATERIALS.length || Math.abs(y) > 8192) {
+                  throw new IOException("Road tile cell");
+               }
+
+               this.cells.put(k, CartographicMesh.MATERIALS[m]);
+               this.tops[k & 0xFF] = Math.max(this.tops[k & 0xFF], y);
+               this.highest = Math.max(this.highest, y);
+               this.lowest = Math.min(this.lowest, y);
+            }
+         } else {
+            throw new IOException("Road tile size");
+         }
+      }
+
+      BlockState at(int x, int y, int z) {
+         if (y >= this.lowest && y <= this.highest) {
+            CartographicMesh.Material material = (CartographicMesh.Material)this.cells.get(y << 8 | (z & 15) << 4 | x & 15);
+            return material == null ? null : material.state;
+         } else {
+            return null;
+         }
+      }
+   }
 }

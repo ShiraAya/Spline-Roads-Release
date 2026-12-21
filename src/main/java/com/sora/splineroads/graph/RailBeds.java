@@ -54,6 +54,9 @@ public final class RailBeds {
         }
         return station;
     }
+    static Point3 crossingPoint(RoadRibbon.Station at,RoadRibbon track){
+        return crossSection(at,track.stations().stream().map(RoadRibbon.Station::center).toList()).point();
+    }
     private static TrackHit crossSection(RoadRibbon.Station at,List<Point3> track){
         TrackHit result=null;double dx=at.rightZ(),dz=-at.rightX();
         for(int i=1;i<track.size();i++){

@@ -39,6 +39,40 @@ final class ParkingJobs {
     // 16.3.1 saved the pad ID and occupied rectangle in its block history. Index those
     // records when available without rewriting a block or changing how the old step replays.
     private final Set<UUID> legacy=new HashSet<>();
+    // The parking surface and its marked rectangle participate in RoadAccess
+    // exactly like standalone jobs. Their before-images live in the estate's
+    // single transaction instead of a second, independent parking history.
+    private final Set<UUID> zoned=new HashSet<>();
+    private static boolean overlaps(Site a,Site b){
+        var left=a.bounds;var right=b.bounds;
+        return Math.abs(a.y-b.y)<4&&left.x()<right.x()+right.width()&&right.x()<left.x()+left.width()
+                &&left.z()<right.z()+right.depth()&&right.z()<left.z()+left.depth();
+    }
+    boolean validEstate(UUID owner,List<Site> expected,boolean undo){
+        for(var site:expected){
+            if(undo){
+                if(!live.contains(site.id)||!zoned.contains(site.id)||!owner.equals(owners.get(site.id))
+                        ||!site.equals(entries.get(site.id)))return false;
+            }else if(entries.containsKey(site.id))return false;
+            if(!site.paving())continue;
+            for(var j:running.values())if(overlaps(site,j.site))return false;
+            for(var id:live)if(overlaps(site,entries.get(id))&&(!undo||!expected.contains(entries.get(id))))return false;
+        }
+        return true;
+    }
+    void estate(UUID owner,List<Site> sites,boolean undo){
+        if(sites.isEmpty())return;
+        if(!validEstate(owner,sites,undo))throw new IllegalArgumentException("园区停车场已变化，请重新检查");
+        for(var site:sites){
+            var id=site.id;
+            if(undo){
+                live.remove(id);zoned.remove(id);entries.remove(id);owners.remove(id);
+            }else{
+                entries.put(id,site);owners.put(id,owner);zoned.add(id);live.add(id);
+            }
+        }
+        revision++;
+    }
     void legacy(EditHistory.Change change,boolean applied){
         var edits=change.next().entries().get(change.id());
         if(edits==null||edits.isEmpty()||!(edits.get(0).after().block().getBlock() instanceof ParkingFloor))return;
@@ -86,6 +120,7 @@ final class ParkingJobs {
         ParkingArea.Survey survey=new ParkingArea.Survey(0,0);
         String abort;
         ChunkPos ticket;
+        final Set<ChunkPos> canopyTickets=new HashSet<>();
         Job(UUID player,long request,Site site,boolean history,boolean undo){
             this.player=player;this.request=request;this.site=site;this.history=history;this.undo=undo;
             order=HistoryRetention.nextTime();
@@ -93,6 +128,14 @@ final class ParkingJobs {
         void release(ServerLevel level){
             if(ticket!=null)level.getChunkSource().removeRegionTicket(TICKET,ticket,0,site.id);
             ticket=null;
+            for(var extra:canopyTickets)level.getChunkSource().removeRegionTicket(TICKET,extra,0,site.id);
+            canopyTickets.clear();
+        }
+        boolean ready(ServerLevel level,BlockPos at){
+            var pos=new ChunkPos(at);
+            if(pos.equals(ticket))return true;
+            if(canopyTickets.add(pos))level.getChunkSource().addRegionTicket(TICKET,pos,0,site.id);
+            return level.getChunkSource().getChunkNow(pos.x,pos.z)!=null;
         }
         void tell(ServerPlayer p,String text,boolean progress){
             if(p==null)return;
@@ -112,7 +155,8 @@ final class ParkingJobs {
         long submitted;
         boolean recovering;
         List<Site> removing=List.of();
-        static Batch dismantle(Path target,List<Path> files,Bounds b,int y,Map<BlockPos,BlockState> current,Set<BlockPos> protectedPlants){
+        CompletableFuture<Map<BlockPos,Delta>> removalSources;
+        static Map<BlockPos,Delta> sources(List<Path> files,Bounds b,Bounds whole,int low,int high){
             // Fold paving followed by each dependent zone into one ownership chain.
             // A mismatched intervening player state severs that chain.
             var columns=new LinkedHashMap<BlockPos,Delta>();
@@ -120,19 +164,30 @@ final class ParkingJobs {
                 if(!Files.isRegularFile(file))throw new IllegalStateException("缺少停车场原始地形记录，请先恢复存档备份");
                 for(var edit:read(file,false,false).edits){
                     var at=edit.pos();
-                    if(at.getX()<b.x()||at.getX()>=b.x()+b.width()||at.getZ()<b.z()||at.getZ()>=b.z()+b.depth()
-                            ||at.getY()<y||at.getY()>y+2)throw new IllegalStateException("停车场地形记录越界");
+                    if(at.getY()<low||at.getY()>=high||!ParkingArea.owns(b,whole,at))
+                        throw new IllegalStateException("停车场地形记录越界");
+                    if(!ParkingArea.onPage(b,at)&&(!edit.after().equals(TerrainEdits.AIR)
+                            ||!edit.before().block().is(net.minecraft.tags.BlockTags.LEAVES)
+                            &&!edit.before().block().is(net.minecraft.tags.BlockTags.LOGS)))
+                        throw new IllegalStateException("停车场树冠记录越界");
                     var prev=columns.get(at);
                     if(prev!=null&&!prev.after().equals(edit.before()))throw new IllegalStateException("停车区与铺面记录不一致");
                     columns.put(at,prev==null?edit:new Delta(at,prev.before(),edit.after()));
                 }
             }
+            return columns;
+        }
+        static Batch dismantle(Path target,Map<BlockPos,Delta> columns,int y,Map<BlockPos,BlockState> current,Set<BlockPos> protectedPlants){
             var edits=new ArrayList<Delta>();
             for(var change:columns.values()){
                 var at=change.pos();var base=new BlockPos(at.getX(),y,at.getZ());
                 var surface=columns.get(base);
-                if(surface==null)throw new IllegalStateException("停车场原始地形记录不完整");
                 if(current.get(at)!=change.after().block())continue;
+                if(surface==null){
+                    if(!change.after().equals(TerrainEdits.AIR))throw new IllegalStateException("停车场原始地形记录不完整");
+                    if(!protectedPlants.contains(base))edits.add(change.reversed());
+                    continue;
+                }
                 if(at.getY()!=y&&!change.before().block().isAir()){
                     // Do not regrow grass into a later modification or an independent model.
                     if(protectedPlants.contains(base)||current.get(base)!=surface.after().block()){
@@ -145,26 +200,43 @@ final class ParkingJobs {
             return write(target,edits);
         }
         void submitRemoval(ServerLevel level,Bounds b){
+            if(removalSources==null){
+                var files=new ArrayList<Path>();
+                for(var part:removing){
+                    var r=part.bounds;
+                    if(b.x()+b.width()<=r.x()||b.z()+b.depth()<=r.z()||b.x()>=r.x()+r.width()||b.z()>=r.z()+r.depth())continue;
+                    long index=((b.z()>>4)-(r.z()>>4))*(long)(((r.x()+r.width()-1)>>4)-(r.x()>>4)+1)
+                            +(b.x()>>4)-(r.x()>>4);
+                    files.add(dir(level,part.id).resolve(index+".nbt"));
+                }
+                int low=level.getMinBuildHeight(),high=level.getMaxBuildHeight();
+                var whole=site.bounds;
+                removalSources=CompletableFuture.supplyAsync(()->sources(files,b,whole,low,high),WORKER);
+                return;
+            }
+            if(!removalSources.isDone())return;
+            var columns=removalSources.join();
+            for(var at:columns.keySet())if(!ParkingArea.onPage(b,at)&&!ready(level,at))return;
+            removalSources=null;
             var states=new HashMap<BlockPos,BlockState>();var blocked=new HashSet<BlockPos>();
             var decor=StreetDecorStore.server(level);
+            // Source pages may contain deep fill and high cuts. Read only their
+            // exact recorded cells plus the existing obstruction check, never an
+            // arbitrary extension of the original three-layer capture.
+            for(var at:columns.keySet()){
+                states.put(at,level.getBlockState(at));
+                if(!ParkingArea.onPage(b,at)&&decor.overlaps(new AABB(at)))blocked.add(at.atY(site.y));
+            }
             for(int x=b.x();x<b.x()+b.width();x++)for(int z=b.z();z<b.z()+b.depth();z++){
                 var base=new BlockPos(x,site.y,z);
-                for(int h=0;h<=2;h++){
+                for(int h=0;h<=3;h++){
                     var pos=base.above(h);var value=level.getBlockState(pos);states.put(pos,value);
                     if(h>0&&!value.isAir()&&!HandPaving.isStop(value))blocked.add(base);
                 }
-                if(decor.overlaps(new AABB(base.above()).expandTowards(0,1,0)))blocked.add(base);
-            }
-            var files=new ArrayList<Path>();
-            for(var part:removing){
-                var r=part.bounds;
-                if(b.x()+b.width()<=r.x()||b.z()+b.depth()<=r.z()||b.x()>=r.x()+r.width()||b.z()>=r.z()+r.depth())continue;
-                long index=((b.z()>>4)-(r.z()>>4))*(long)(((r.x()+r.width()-1)>>4)-(r.x()>>4)+1)
-                        +(b.x()>>4)-(r.x()>>4);
-                files.add(dir(level,part.id).resolve(index+".nbt"));
+                if(decor.overlaps(new AABB(base.above()).expandTowards(0,2,0)))blocked.add(base);
             }
             var target=page(level,submitted);int y=site.y;
-            pages.add(CompletableFuture.supplyAsync(()->dismantle(target,files,b,y,states,blocked),WORKER));
+            pages.add(CompletableFuture.supplyAsync(()->dismantle(target,columns,y,states,blocked),WORKER));
             submitted++;release(level);
         }
         static Batch plan(Path path,ParkingArea.Page page,ParkingLayout lot,BlockState floor,boolean stops){
@@ -216,7 +288,7 @@ final class ParkingJobs {
             if(!loaded(level,b))return;
             if(!removing.isEmpty()){submitRemoval(level,b);return;}
             var data=new ParkingArea.Page(b,site.y);
-            survey=survey.next(ParkingArea.inspect(level,b,site.y,site.paving(),data));
+            survey=survey.next(ParkingArea.inspect(level,b,site.y,site.paving(),site.bounds,data));
             if(compare&&submitted+1==site.bounds.pages()&&survey.fingerprint()!=expected)
                 throw new IllegalArgumentException("地面在预览后已变化，请重新框选");
             var path=page(level,submitted);
@@ -230,11 +302,13 @@ final class ParkingJobs {
                 var pos=d.pos();
                 if(!level.getWorldBorder().isWithinBounds(pos)||!level.mayInteract(p,pos))
                     throw new IllegalStateException("停车场越界或缺少建造权限 · "+pos.toShortString());
+                if(pos.getY()<site.y||pos.getY()>site.y+3||!ParkingArea.onPage(b,pos))
+                    ParkingArea.clearance(level,new AABB(pos).deflate(1e-6));
                 if(!TerrainEdits.State.raw(level,pos).equals(d.before()))
                     throw new IllegalStateException("停车场区域的方块已改变 · "+pos.toShortString());
                 occupied.add(pos);
             }
-            for(var d:edits)if(d.pos().getY()==site.y){
+            for(var d:edits)if(d.pos().getY()==site.y&&ParkingArea.onPage(b,d.pos())){
                 ParkingArea.checkSupport(level,d.pos(),d.after().block());
                 if(!removing.isEmpty())continue;
                 for(int h=1;h<=3;h++){
@@ -257,8 +331,10 @@ final class ParkingJobs {
             long i=recovering?done-1:scan?checked:done;
             var b=site.bounds.page(i);
             if(!loaded(level,b))return false;
-            var batch=pages.removeFirst().join();
+            var batch=future.join();
             var edits=batch.edits;
+            for(var d:edits)if(!ParkingArea.onPage(b,d.pos())&&!ready(level,d.pos()))return false;
+            pages.removeFirst();
             if(!recovering)verify(level,p,b,edits);
             else edits=edits.stream().filter(d->TerrainEdits.State.raw(level,d.pos()).equals(d.before())).toList();
             if(scan){
@@ -298,6 +374,7 @@ final class ParkingJobs {
         var id=t.getUUID("Pad");
         var pad=entries.get(id);
         if(pad==null||!live.contains(id)||!pad.paving())throw new IllegalArgumentException("铺面已变化，请重新选择");
+        if(zoned.contains(id))throw new IllegalArgumentException("园区配套停车场请随街区一起撤销");
         var parts=new ArrayList<Site>();parts.add(pad);
         for(var other:sites())if(!other.paving()&&other.y==pad.y){
             var a=pad.bounds;var b=other.bounds;
@@ -339,7 +416,7 @@ final class ParkingJobs {
         enqueue(p,job);
     }
     boolean history(ServerPlayer p,UUID id,boolean undo,long request){
-        var site=entries.get(id);if(site==null||legacy.contains(id))return false;
+        var site=entries.get(id);if(site==null||legacy.contains(id)||zoned.contains(id))return false;
         var job=new Job(p.getUUID(),request,site,true,undo);
         if(removals.containsKey(id)){
             var ids=removals.get(id);
@@ -423,6 +500,7 @@ final class ParkingJobs {
     CompoundTag save(){
         var t=new CompoundTag();var records=new ListTag();var pending=new ListTag();
         entries.forEach((id,site)->{var row=site.save();row.putBoolean("Live",live.contains(id));row.putBoolean("Legacy",legacy.contains(id));
+            if(zoned.contains(id))row.putBoolean("Zoned",true);
             if(owners.containsKey(id))row.putUUID("Owner",owners.get(id));
             if(removals.containsKey(id)){
                 var parts=new ListTag();for(var part:removals.get(id))parts.add(NbtUtils.createUUID(part));row.put("Removed",parts);
@@ -438,6 +516,7 @@ final class ParkingJobs {
     void read(CompoundTag t){
         for(var value:t.getList("Sites",Tag.TAG_COMPOUND)){
             var row=(CompoundTag)value;var site=Site.read(row);entries.put(site.id,site);if(row.getBoolean("Live"))live.add(site.id);if(row.getBoolean("Legacy"))legacy.add(site.id);
+            if(row.getBoolean("Zoned"))zoned.add(site.id);
             if(row.hasUUID("Owner"))owners.put(site.id,row.getUUID("Owner"));
             if(row.contains("Removed"))removals.put(site.id,row.getList("Removed",Tag.TAG_INT_ARRAY).stream().map(NbtUtils::loadUUID).toList());
         }

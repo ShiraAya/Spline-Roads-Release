@@ -149,6 +149,14 @@ final class VehicleCollisionTiles {
             var raster=new Raster(west,north,level.getMinBuildHeight(),level.getMaxBuildHeight());
             raster.add(faces);prepared=raster.finish(file,stamp);builds++;
         }else diskHits++;
+        // The on-disk raster is a reusable broad phase. Apply the current
+        // sidewalk limits on both a cold build and a cache hit before publication.
+        if(faces.stream().anyMatch(f->f.contact()==RoadEnvelope.Contact.SIDEWALK)){
+            for(var cell:prepared.int2ObjectEntrySet()){
+                int k=cell.getIntKey();
+                cell.setValue(roads.sidewalk(level,west+(k&15),k>>8,north+((k>>4)&15),cell.getValue()));
+            }
+        }
         batch.put(chunk,prepared);stamps.put(chunk,stamp);
     }
     private static final class Buckets {

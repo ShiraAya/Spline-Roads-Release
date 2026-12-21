@@ -25,7 +25,7 @@ public record RoadForm(UUID group,Kind kind,List<Row> rows,List<Face> faces,Poin
         }
         boolean at(double station){return station>from+1e-8 && station<to-1e-8;}
     }
-    public enum Kind{ACCESS_HOST,ACCESS_LINK,SLIP_HOST,SLIP_LANE,CLASSIC_ARM,CLASSIC_TURN}
+    public enum Kind{ACCESS_HOST,ACCESS_LINK,SLIP_HOST,SLIP_LANE,CLASSIC_ARM,CLASSIC_TURN,METRO_BED}
     public RoadForm withGroup(UUID id){return new RoadForm(id,kind,rows,faces,islandAnchor,medianGaps,priorRules);}
     public boolean classic(){return kind==Kind.CLASSIC_ARM||kind==Kind.CLASSIC_TURN;}
     /** Classic saves encode tactile prisms as ordinary wall/walk faces with their dedicated surveyed colour. */

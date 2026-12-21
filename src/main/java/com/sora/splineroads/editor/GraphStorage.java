@@ -19,6 +19,9 @@ public final class GraphStorage extends SavedData {
     final RoadAccess access=new RoadAccess();
     final TollGates gates=new TollGates();
     final ParkingJobs parking=new ParkingJobs();
+    final StreetZone surveys=new StreetZone();
+    final ZoneJobs zones=new ZoneJobs();
+    final MetroJobs metro=new MetroJobs();
     final EditHistory history = new EditHistory();
     final ConstructionJobs jobs = new ConstructionJobs();
     final BuildWorkload workload = new BuildWorkload();
@@ -170,7 +173,9 @@ public final class GraphStorage extends SavedData {
         if(!e.streetLights().isEmpty()){
             var lamps=new ListTag();
             for(var site:e.streetLights()){
-                var lamp=point(site.foot());lamp.putInt("Style",site.style());lamp.putBoolean("Bracket",site.bracket());lamp.putDouble("DX",site.inward().x());lamp.putDouble("DZ",site.inward().z());lamps.add(lamp);
+                var lamp=point(site.foot());lamp.putInt("Style",site.style());lamp.putBoolean("Bracket",site.bracket());lamp.putDouble("DX",site.inward().x());lamp.putDouble("DZ",site.inward().z());
+                if(site.origin()!=null)lamp.put("Origin",point(site.origin()));
+                lamps.add(lamp);
             }
             t.put("StreetLights",lamps);
         }
@@ -488,7 +493,8 @@ public final class GraphStorage extends SavedData {
             }).toList();return new RailCrossings.Window(c.getUUID("Peer"),c.getDouble("From"),c.getDouble("To"),point(c),c.getDouble("GX"),c.getDouble("GZ"),c.getDouble("Approach"),markers);
         }).toList());
         if(t.contains("StreetLights"))edge=edge.withStreetLights(t.getList("StreetLights",Tag.TAG_COMPOUND).stream().map(v->{
-            var lamp=(CompoundTag)v;return new StreetLights.Site(point(lamp),new Point3(lamp.getDouble("DX"),0,lamp.getDouble("DZ")),lamp.getInt("Style"),lamp.contains("Bracket")?lamp.getBoolean("Bracket"):lamp.getInt("Style")==4);
+            var lamp=(CompoundTag)v;return new StreetLights.Site(point(lamp),new Point3(lamp.getDouble("DX"),0,lamp.getDouble("DZ")),lamp.getInt("Style"),lamp.contains("Bracket")?lamp.getBoolean("Bracket"):lamp.getInt("Style")==4,
+                    lamp.contains("Origin")?point(lamp.getCompound("Origin")):null);
         }).toList());
         if(t.contains("Station")){var piece=t.getCompound("Station");var axis=new ArrayList<RoadCurve>();for(var value:piece.getList("Axis",Tag.TAG_COMPOUND)){var c=(CompoundTag)value;axis.add(new RoadCurve(point(c.getCompound("Start")),point(c.getCompound("Out")),point(c.getCompound("In")),point(c.getCompound("End"))));}
             edge=edge.withToll(new TollStation.Piece(toll(piece),TollStation.Zone.valueOf(piece.getString("Zone")),piece.getDouble("From"),piece.getDouble("To"),piece.getBoolean("Inline"),piece.getDouble("ApproachA"),axis));}
@@ -602,6 +608,8 @@ public final class GraphStorage extends SavedData {
         if(data.hasUUID("MapWorld"))result.mapWorld=data.getUUID("MapWorld");
         result.gates.load(data.getList("ClosedGates",Tag.TAG_INT_ARRAY));
         result.parking.read(data.getCompound("Parking"));
+        result.metro.read(data);
+        result.zones.read(data.getList("Zones",Tag.TAG_COMPOUND));
         result.history.read(data.getList("History",Tag.TAG_COMPOUND));
         if(!data.contains("Parking"))result.history.parkingIndex(result.parking);
         result.parking.rememberOwners(result.history);
@@ -638,6 +646,8 @@ public final class GraphStorage extends SavedData {
             throw new UncheckedIOException("无法保存道路图 "+target,ex);
         }
         parking.afterSave(history);
+        zones.afterSave(history,target.getParent());
+        metro.afterSave(history,target.getParent());
         setDirty(false);
     }
     @Override public CompoundTag save(CompoundTag data) {
@@ -652,6 +662,7 @@ public final class GraphStorage extends SavedData {
         data.put("Edges", edges);data.put("Jobs",jobs.save());
         data.put("ClosedGates",gates.save());
         data.put("Parking",parking.save());
+        zones.save(data);metro.save(data);
         data.put("History",history.save());data.put("Terrain",new TerrainEdits.Ownership(terrain).save());
         return data;
     }

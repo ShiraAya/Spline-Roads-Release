@@ -13,7 +13,8 @@ public final class PreviewTransfer {
     private int received;
 
     static void send(CompoundTag reply, Consumer<CompoundTag> deliver) {
-        if (!(reply.contains("LanePreviewRoads") || reply.contains("PreviewSegments"))) {
+        boolean catalog="customCatalog".equals(reply.getString("Action"));
+        if (!(catalog || reply.contains("ZoneLots") || reply.contains("LanePreviewRoads") || reply.contains("PreviewSegments"))) {
             deliver.accept(reply);
             return;
         }
@@ -27,8 +28,9 @@ public final class PreviewTransfer {
         if (estimate > MAX) {
             var error = envelope(request, dimension);
             error.putBoolean("Error", true);
+            if(catalog)error.putString("Action","customCatalog");
             if (reply.getBoolean("DraftJobReply")) error.putBoolean("DraftJobReply", true);
-            error.putString("Text", "道路预览过大，请缩小本次编辑范围");
+            error.putString("Text", catalog?"建筑库过大，请联系管理员":"道路预览过大，请缩小本次编辑范围");
             deliver.accept(error);
             return;
         }
@@ -41,6 +43,7 @@ public final class PreviewTransfer {
         var payload = bytes.toByteArray();
         for (int offset = 0; offset < payload.length; offset += PART) {
             var part = envelope(request, dimension);
+            if(catalog)part.putString("Action","customCatalog");
             part.putInt("Offset", offset);
             part.putInt("Length", payload.length);
             part.putByteArray("PreviewPart", Arrays.copyOfRange(payload, offset, Math.min(offset + PART, payload.length)));
@@ -77,7 +80,7 @@ public final class PreviewTransfer {
         if (received < total) return null;
         try (var input = new DataInputStream(new ByteArrayInputStream(data))) {
             var result = NbtIo.read(input, new NbtAccounter(MAX));
-            if (input.available() != 0 || !"status".equals(result.getString("Action")) || result.contains("PreviewPart")
+            if (input.available() != 0 || !("customCatalog".equals(part.getString("Action"))?"customCatalog":"status").equals(result.getString("Action")) || result.contains("PreviewPart")
                     || !result.getString("Dimension").equals(part.getString("Dimension"))
                     || result.getLong("Request") != part.getLong("Request")) throw invalid();
             return result;

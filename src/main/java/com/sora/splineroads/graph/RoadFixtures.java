@@ -10,7 +10,14 @@ public final class RoadFixtures {
         public final String formMaterial="splineroads:fixture/"+name().toLowerCase(Locale.ROOT);
     }
     /** Survey coordinates shared by consecutive lining panels. Faces 0/2 close the ends of a run. */
-    public record Lining(double from,double to,double left,double right,boolean startCap,boolean endCap){
+    public record Lining(double from,double to,double left,double right,boolean startCap,boolean endCap,boolean inset){
+        public Lining(double from,double to,double left,double right,boolean startCap,boolean endCap){
+            this(from,to,left,right,startCap,endCap,false);
+        }
+        /** Inset walls sit under the crown; standard walls extend past it. */
+        public boolean roofPanel(double outer){
+            return inset?left<0&&right>0:left>=-outer-1e-6&&right<=outer+1e-6;
+        }
         public double along(int corner){return corner<2?from:to;}
         public double across(int corner){return corner==0||corner==3?left:right;}
     }
@@ -81,7 +88,7 @@ public final class RoadFixtures {
         return fixed(segment,ribbon,piers);
     }
     public static List<Part> fixed(RoadGraph.Segment segment,RoadRibbon ribbon,List<Part> piers){
-        var edge=segment.edge();var out=new ArrayList<Part>();double width=edge.profile().width();
+        var edge=segment.edge();var out=new ArrayList<Part>();
 
         for(var light:edge.streetLights())out.addAll(light.parts());
         RailCrossings.stopLines(out,edge,ribbon);
@@ -98,14 +105,45 @@ public final class RoadFixtures {
                     &&(edge.supports().raised(at,-1)||edge.supports().raised(at,1));
             out.addAll(Gantries.frameParts(gantry,ribbon,edge.profile(),bridge));
         }
-        var rails=edge.rail();if(rails.sources().isEmpty())return List.copyOf(out);
-        var f=rails.fittings();boolean alignFence=segment.framedCreateCurve();
+        if(!edge.rail().sources().isEmpty())railParts(out,segment,ribbon);
+        return List.copyOf(out);
+    }
+    // The construction survey uses exactly the same masts, cantilevers, wire
+    // and parapets that become native fixtures in the published road index.
+    public static List<Part> railParts(RoadGraph.Segment segment,RoadRibbon ribbon){
+        var parts=new ArrayList<Part>();
+        if(!segment.edge().rail().sources().isEmpty())railParts(parts,segment,ribbon);
+        return parts;
+    }
+    private static boolean metro(RoadGraph.Edge e){
+        return e.form()!=null&&e.form().kind()==RoadForm.Kind.METRO_BED;
+    }
+    // An elevated station owns a 4 m lead. Its first 2 m are enclosed
+    // by the station's end wall, the outer 2 m need a parapet on both
+    // sides. Both surveyed cuts are shifted half a cell outwards, so
+    // their shared shift also tells us which end faces the station.
+    private static RoadRibbon apron(RoadGraph.Edge edge,RoadRibbon ribbon){
+        var path=edge.rail();var f=path.fittings();
+        if(!metro(edge)||f.leftFence()==f.rightFence()||Math.abs(ribbon.length()-4)>1e-6)return null;
+        var points=path.points();
+        var a=points.get(0);var b=points.get(points.size()-1);
+        var cut=ribbon.station(0).center();var shift=cut.sub(a);
+        if(Math.abs(cut.distance(a)-.5)>1e-6||shift.distance(ribbon.station(ribbon.length()).center().sub(b))>1e-6)
+            return null;
+        var axis=b.sub(a);
+        return shift.x()*axis.x()+shift.z()*axis.z()>0?ribbon.trim(2,ribbon.length()):ribbon.trim(0,2);
+    }
+    private static void railParts(List<Part> out,RoadGraph.Segment segment,RoadRibbon ribbon){
+        var edge=segment.edge();var rails=edge.rail();double width=edge.profile().width();
+        var f=rails.fittings();boolean metro=metro(edge),alignFence=metro||segment.framedCreateCurve();
         boolean allRoof=edge.structure().tunnel();
         for(int side:new int[]{-1,1}){
-            if(allRoof||(side<0?!f.leftFence():!f.rightFence()))continue;
+            if(allRoof)continue;
+            var barrier=(side<0?f.leftFence():f.rightFence())?ribbon:apron(edge,ribbon);
+            if(barrier==null)continue;
             double edgeAt=side*(width/2-.175);
-            for(int i=1;i<ribbon.stations().size();i++){
-                var a=ribbon.stations().get(i-1);var b=ribbon.stations().get(i);
+            for(int i=1;i<barrier.stations().size();i++){
+                var a=barrier.stations().get(i-1);var b=barrier.stations().get(i);
                 if(RailCrossings.open(edge,(a.length()+b.length())/2))continue;
                 var rightA=alignFence?new Point3(a.rightX(),0,a.rightZ()):null;
                 var rightB=alignFence?new Point3(b.rightX(),0,b.rightZ()):null;
@@ -113,38 +151,55 @@ public final class RoadFixtures {
                 else{
                     // A single contact panel per span and a separate green wire lattice.
                     out.add(new Part(a.at(edgeAt),b.at(edgeAt),.10,1.65,0,true,false,rightA,rightB));
-                    for(double h=.12;h<1.6;h+=.2)span(out,ribbon,a.length(),b.length(),edgeAt,h,.016,.016,0xff287958,false);
-                    span(out,ribbon,a.length(),b.length(),edgeAt,.08,.05,.045,0xff287958,false);
-                    span(out,ribbon,a.length(),b.length(),edgeAt,1.55,.05,.045,0xff287958,false);
+                    for(double h=.12;h<1.6;h+=.2)span(out,barrier,a.length(),b.length(),edgeAt,h,.016,.016,0xff287958,false);
+                    span(out,barrier,a.length(),b.length(),edgeAt,.08,.05,.045,0xff287958,false);
+                    span(out,barrier,a.length(),b.length(),edgeAt,1.55,.05,.045,0xff287958,false);
                 }
             }
             if(f.fence()==RailFittings.Fence.MESH){
                 // Crossing cuts are inserted in the ribbon. Cap each continuous run at
                 // its actual end, including runs whose length is not a multiple of 0.2 m.
                 boolean drawing=false;
-                for(int i=1;i<ribbon.stations().size();i++){
-                    var a=ribbon.stations().get(i-1);var b=ribbon.stations().get(i);
+                for(int i=1;i<barrier.stations().size();i++){
+                    var a=barrier.stations().get(i-1);var b=barrier.stations().get(i);
                     boolean visible=!RailCrossings.open(edge,(a.length()+b.length())*.5);
                     if(visible!=drawing)meshPost(out,a,edgeAt,true);
                     drawing=visible;
                     if(!visible)continue;
                     for(int k=(int)Math.floor(a.length()*5)+1;k<=Math.floor(b.length()*5);k++){
                         double d=k/5.;
-                        if(Math.abs(d-ribbon.length())<.031||RailCrossings.open(edge,d-.03)||RailCrossings.open(edge,d+.03))continue;
-                        meshPost(out,ribbon.station(d),edgeAt,k%20==0);
+                        if(Math.abs(d-barrier.length())<.031||RailCrossings.open(edge,d-.03)||RailCrossings.open(edge,d+.03))continue;
+                        meshPost(out,barrier.station(d),edgeAt,k%20==0);
                     }
                 }
-                if(drawing)meshPost(out,ribbon.station(ribbon.length()),edgeAt,true);
+                if(drawing)meshPost(out,ribbon.station(barrier.length()),edgeAt,true);
             }
         }
         if(f.catenary()&&!allRoof){
-            var tracks=rails.tracks().stream().map(t->RoadRibbon.fromPoints(t.points())).toList();
+            var tracks=metro&&rails.tracks().size()==1?List.of(ribbon):
+                    rails.tracks().stream().map(t->RoadRibbon.fromPoints(t.points())).toList();
             var supports=catenarySupports(edge,ribbon);
-            if(supports.isEmpty())return List.copyOf(out);
-            for(var track:tracks)contactWire(out,edge,ribbon,track,supports.get(0),supports.get(supports.size()-1));
+            if(supports.isEmpty())return;
+            // Independently surveyed metro segments meet at an exact cut,
+            // not necessarily at the underlying rail node or a shared UUID.
+            for(var track:tracks)contactWire(out,edge,ribbon,track,metro?0:supports.get(0),
+                    metro?ribbon.length():supports.get(supports.size()-1));
             for(double d:supports){
                 var station=ribbon.station(d);var center=station.center();var wire=new ArrayList<Point3>();
-                for(var track:tracks)wire.add(nearest(track,center));
+                for(var track:tracks)wire.add(wireAt(edge,ribbon,track,d));
+                if(metro&&wire.size()>1){
+                    // At a turnout the distance between rails tends to zero.
+                    // Across the shared throat carry both wires from the edges.
+                    var left=station.at(-width/2+.16);var right=station.at(width/2-.16);
+                    for(var foot:List.of(left,right))out.add(new Part(foot,foot,.18,f.wireHeight()+.55,0xff848c8e,true,true));
+                    out.add(new Part(offset(left,0,f.wireHeight()+.25,0),offset(right,0,f.wireHeight()+.25,0),
+                            .12,.12,0xff81898c,true,true));
+                    for(var point:wire){
+                        var contact=offset(point,0,f.wireHeight(),0);
+                        out.add(new Part(contact,contact,.10,.25,0xff464c50,true,true));
+                    }
+                    continue;
+                }
                 wire.sort(Comparator.comparingDouble(p->(p.x()-center.x())*station.rightX()+(p.z()-center.z())*station.rightZ()));
                 for(int k=0;k<wire.size();k+=2){
                     Point3 foot=wire.size()==1?station.at((f.poleLeft()?-1:1)*(width/2-.16)):
@@ -160,13 +215,20 @@ public final class RoadFixtures {
                 }
             }
         }
-        return List.copyOf(out);
     }
     private static void meshPost(List<Part> out,RoadRibbon.Station station,double offset,boolean post){
         var p=station.at(offset);out.add(new Part(p,p,post?.06:.016,post?1.65:1.55,0xff287958,false,true));
     }
     private static List<Double> catenarySupports(RoadGraph.Edge edge,RoadRibbon ribbon){
         double length=ribbon.length(),inset=Math.min(.65,length/2);
+        if(metro(edge)){
+            // Half a pitch at either end keeps consecutive pieces within
+            // spacing and avoids four posts crowded into a 4 m station stub.
+            int n=Math.max(1,(int)Math.ceil(length/edge.rail().fittings().spacing()));
+            var supports=new ArrayList<Double>();
+            for(int i=0;i<n;i++)supports.add((i+.5)*length/n);
+            return supports;
+        }
         int spans=(int)Math.ceil((length-2*inset)/edge.rail().fittings().spacing());
         var result=new ArrayList<Double>();
         for(int i=0;i<=spans;i++){
@@ -174,6 +236,20 @@ public final class RoadFixtures {
             if(!RailCrossings.open(edge,d)&&!RoadCut.roofAt(edge.excavation(),d))result.add(d);
         }
         return result;
+    }
+    private static Point3 wireAt(RoadGraph.Edge edge,RoadRibbon bed,RoadRibbon track,double d){
+        var at=bed.station(d);
+        if(track==bed)return at.center();
+        if(metro(edge)&&(d==0||d==bed.length())){
+            // A turnout owns the section up to the same half-block cut as
+            // the next independent single track. Retain its lateral offset.
+            var a=track.station(0).center();var b=track.station(track.length()).center();
+            var v=(a.distance(at.center())<b.distance(at.center())?a:b).sub(at.center());
+            return at.at((v.x()*at.rightX()+v.z()*at.rightZ())/at.widthScale());
+        }
+        // The shortest point on a merging track can be metres away from
+        // the actual crossbeam. Drop the hanger at the beam's own section.
+        return metro(edge)?RailBeds.crossingPoint(at,track):nearest(track,at.center());
     }
     private static void contactWire(List<Part> out,RoadGraph.Edge edge,RoadRibbon bed,RoadRibbon track,double from,double to){
         if(to-from<1e-7)return;
@@ -184,11 +260,17 @@ public final class RoadFixtures {
             if(span.to()>from&&span.to()<to)ticks.add(span.to());
         }
         double last=from,height=edge.rail().fittings().wireHeight();
-        var previous=offset(nearest(track,bed.station(from).center()),0,height,0);
+        if(metro(edge))ticks.addAll(catenarySupports(edge,bed));
+        var previous=offset(wireAt(edge,bed,track,from),0,height,0);
         for(double d:ticks.tailSet(from,false)){
-            var next=offset(nearest(track,bed.station(d).center()),0,height,0);
-            if(!RoadCut.roofAt(edge.excavation(),(last+d)*.5)&&previous.distance(next)>1e-7)
-                out.add(new Part(previous,next,.035,.035,0xff444a4d,false,true));
+            var next=offset(wireAt(edge,bed,track,d),0,height,0);
+            if(!RoadCut.roofAt(edge.excavation(),(last+d)*.5)&&previous.distance(next)>1e-7){
+                if(metro(edge)){
+                    var a=bed.station(last);var b=bed.station(d);
+                    out.add(new Part(previous,next,.035,.035,0xff444a4d,false,true,
+                            new Point3(a.rightX(),0,a.rightZ()),new Point3(b.rightX(),0,b.rightZ())));
+                }else out.add(new Part(previous,next,.035,.035,0xff444a4d,false,true));
+            }
             previous=next;last=d;
         }
     }
@@ -196,7 +278,7 @@ public final class RoadFixtures {
      * survey endpoint, so removing either bed restores the other's supported end. */
     public static void connectContactWires(List<Part> out,RoadGraph.Segment road,RoadRibbon bed,
                                           boolean start,Collection<RoadGraph.Segment> neighbors){
-        var edge=road.edge();if(!edge.rail().fittings().catenary()||edge.structure().tunnel())return;
+        var edge=road.edge();if(!edge.rail().fittings().catenary()||edge.structure().tunnel()||metro(edge))return;
         double end=start?0:bed.length();
         if(RoadCut.roofAt(edge.excavation(),end))return;
         var supports=catenarySupports(edge,bed);if(supports.isEmpty())return;

@@ -33,6 +33,7 @@ final class TerrainJournal {
         final ArrayDeque<ChunkPos> chunks;
         final List<CompletableFuture<Void>> writes=new ArrayList<>();
         volatile boolean queued;
+        boolean installing;
         boolean holdTicketsUntilFlush;
         RuntimeException failure;
         CompletableFuture<Void> flush;
@@ -58,8 +59,12 @@ final class TerrainJournal {
     record Prepared(UUID id,byte[] bytes){}
     // Detached parking deltas only. Publishing remains synchronous and precedes any world edit.
     static Prepared prepare(List<TerrainEdits.Delta> changes)throws IOException{
+        return prepare(changes,false);
+    }
+    static Prepared prepare(List<TerrainEdits.Delta> changes,boolean zone)throws IOException{
         var id=UUID.randomUUID();var tag=new CompoundTag();
         tag.putUUID("Id",id);tag.put("Changes",TerrainEdits.encode(changes));
+        if(zone)tag.putBoolean("Zone",true);
         var data=new ByteArrayOutputStream();
         NbtIo.writeCompressed(tag,data);
         return new Prepared(id,data.toByteArray());
@@ -87,10 +92,15 @@ final class TerrainJournal {
         return id;
     }
     /** Keep the write-ahead record until the graph cursor and all affected chunk snapshots are durable. */
+    // Zone pages can take several ticks to install. Never mark a partially
+    // installed page durable if another editor operation requests a checkpoint.
+    static void zoneInstalling(ServerLevel level,boolean active){
+        pending.get(level).installing=active;
+    }
     static void queueCheckpoint(ServerLevel level){queueCheckpoint(level,null);}
     static void queueCheckpoint(ServerLevel level,GraphStorage interchange){
         var save=pending.get(level);
-        if(save==null||save.queued)return;
+        if(save==null||save.queued||save.installing)return;
         for(var pos:save.chunks)level.getChunkSource().addRegionTicket(SAVE_TICKET,pos,0,save.id);
         save.holdTicketsUntilFlush=interchange!=null;
         save.queued=true;
@@ -178,12 +188,18 @@ final class TerrainJournal {
                 .filter(t->t.hasUUID(CHUNK_TRANSACTION)&&id.equals(t.getUUID(CHUNK_TRANSACTION))).isPresent();
     }
     static void forget(ServerLevel level){pending.remove(level);}
-    static void recover(ServerLevel level,GraphStorage store){
+    static void recover(ServerLevel level,GraphStorage store){recover(level,store,Integer.MAX_VALUE);}
+    static void recover(ServerLevel level,GraphStorage store,int written){
         var target=file(level);if(!Files.exists(target))return;
         try{
             var t=NbtIo.readCompressed(target.toFile());
-            var changes=TerrainEdits.decode(t.getList("Changes",Tag.TAG_COMPOUND));
+            var page=t.contains("Metro")?MetroPage.decode(t):null;
+            var changes=page==null?TerrainEdits.decode(t.getList("Changes",Tag.TAG_COMPOUND)):page.changes(t.getBoolean("Undo"));
             var id=t.getUUID("Id");boolean committed=id.equals(store.lastTerrainTransaction);
+            if(page!=null&&written==Integer.MAX_VALUE){
+                store.metro.reconcile(page,committed!=t.getBoolean("Undo"));store.setDirty();
+            }
+            if(!committed&&written<changes.size())changes=changes.subList(0,written);
             var save=new Pending(id,changes);
             var complete=new HashSet<ChunkPos>();
             if(committed)for(var pos:save.affected)if(savedWith(level,pos,id))complete.add(pos);
@@ -193,8 +209,12 @@ final class TerrainJournal {
                 var d=committed?delta:delta.reversed();
                 level.getChunkAt(d.pos());var actual=TerrainEdits.State.raw(level,d.pos());
                 if(actual.equals(d.after()))continue;
-                if(!actual.equals(d.before())){
-                    if(committed){laterEdits++;continue;}
+                // A failed live metro build may have acquired Forge metadata
+                // on a plate it just installed. Revert only its exact raster.
+                // Existing plates, restarts and all other journals stay strict.
+                if(!actual.equals(d.before())&&!(page!=null&&!committed&&written!=Integer.MAX_VALUE
+                        &&!t.getBoolean("Undo")&&MetroBed.sameRaster(d.before(),actual))){
+                    if(committed||t.getBoolean("Zone")||t.contains("Lot")){laterEdits++;continue;}
                     throw new IllegalStateException("恢复遇到外部修改："+d.pos().toShortString());
                 }
                 needed.add(d);

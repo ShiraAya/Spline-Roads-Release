@@ -219,7 +219,7 @@ final class GantryPanel {
     void draw(GuiGraphics g){
         int w=screen.logicalWidth(),r=w-227;
         marker(g);g.fill(0,0,w,36,EditorStyle.PANEL);g.fill(0,459,w,506,EditorStyle.PANEL);
-        label(g,"SPLINE ROADS / 3.0.0",15,11);label(g,"龙门架与标牌",w/3,11);
+        label(g,"SPLINE ROADS / 3.1.0",15,11);label(g,"龙门架与标牌",w/3,11);
         EditorStyle.box(g,10,48,167,349,EditorStyle.PANEL,EditorStyle.LINE);label(g,"道路设施",19,65);
         EditorStyle.box(g,r,48,217,screen.rightPanelHeight(48),EditorStyle.PANEL,EditorStyle.LINE);label(g,"架体与朝向",r+13,69);label(g,"里程 / m",r+13,134);label(g,"净高 / m",r+111,134);
         if(kind==Gantries.Kind.SERVICE_AREA){

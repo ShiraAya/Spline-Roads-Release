@@ -26,7 +26,15 @@ public final class StreetLights {
             case NONE,BOTH->Config.DEFAULT;
         };
     }
-    public record Site(Point3 foot,Point3 inward,int style,boolean bracket){
+    /** origin is the generated slot of a manually positioned lamp, never its current pivot. */
+    public record Site(Point3 foot,Point3 inward,int style,boolean bracket,Point3 origin){
+        public Site(Point3 foot,Point3 inward,int style,boolean bracket){this(foot,inward,style,bracket,null);}
+        public Point3 anchor(){return origin==null?foot:origin;}
+        public Site moved(Point3 shift,int rotation){
+            var next=foot.add(shift);
+            var pose=new FacilityTransform.Pose(next.sub(anchor()),rotation);
+            return new Site(next,FacilityTransform.rotateVector(inward,pose.rotation()),style,bracket,anchor());
+        }
         public Site(Point3 foot,Point3 inward,int style){this(foot,inward,style,style==4);}
         public Site(Point3 foot,Point3 inward){this(foot,inward,0);}
         public Site{
@@ -152,6 +160,18 @@ public final class StreetLights {
         var footing=BridgeDesign.lampFooting(road,path,site.foot());
         return footing!=null&&Math.abs(site.foot().y()-footing.high())<1e-5;
     }
+    public static boolean movable(RoadGraph.Segment road,Site site){
+        var edge=road.edge();
+        if(site.bracket()||site.style()==4||edge.structure()==RoadGraph.Structure.ELEVATED||edge.structure().tunnel())return false;
+        var path=road.ribbon();
+        // A bridge ledge carries the post without a bracket. AUTO also has raised
+        // spans, including medians and sidewalk seats with ordinary lamp meshes.
+        for(var p:site.origin()==null?List.of(site.foot()):List.of(site.anchor(),site.foot())){
+            double d=Gantries.project(path,p);
+            if(edge.supports().raised(d,-1)||edge.supports().raised(d,1)||BridgeDesign.lampFooting(road,path,p)!=null)return false;
+        }
+        return true;
+    }
     /** Include future work sections so a reversed route can inherit lamps at its not-yet-planned end. */
     public static Map<UUID,Double> phases(Collection<RoadGraph.Segment> proposed,Collection<RoadGraph.Segment> installed,Collection<RoadGraph.Segment> route){
         var complete=new LinkedHashMap<UUID,RoadGraph.Segment>();
@@ -176,13 +196,13 @@ public final class StreetLights {
             var old=oldById.get(road.edge().id());Double phase=null;
             if(old!=null&&!old.edge().streetLights().isEmpty()&&old.edge().profile().lighting().spacing()==road.edge().profile().lighting().spacing()
                     &&old.curve().equals(road.curve())&&Objects.equals(old.edge().interchange(),road.edge().interchange())&&Objects.equals(old.edge().form(),road.edge().form()))
-                phase=8-Gantries.project(road.ribbon(),old.edge().streetLights().get(0).foot());
+                phase=8-Gantries.project(road.ribbon(),old.edge().streetLights().get(0).anchor());
             for(var node:List.of(road.start(),road.end()))if(phase==null){
                 var peers=existing.getOrDefault(node.id(),List.of()).stream().sorted(Comparator.comparing(s->s.edge().id())).toList();
                 for(var peer:peers){
                     if(roads.containsKey(peer.edge().id())||peer.edge().streetLights().isEmpty()||!continues(road,peer,node.id()))continue;
-                    var light=peer.edge().streetLights().stream().min(Comparator.comparingDouble(s->s.foot().distance(node.position()))).orElseThrow();
-                    double other=Gantries.project(peer.ribbon(),light.foot());
+                    var light=peer.edge().streetLights().stream().min(Comparator.comparingDouble(s->s.anchor().distance(node.position()))).orElseThrow();
+                    double other=Gantries.project(peer.ribbon(),light.anchor());
                     phase=transfer(road,peer,node.id(),8-other);break;
                 }
             }

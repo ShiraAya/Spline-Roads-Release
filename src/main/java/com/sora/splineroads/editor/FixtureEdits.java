@@ -15,21 +15,26 @@ final class FixtureEdits {
             if(edge.rail().fittings().equals(prior.withCatenary(!prior.catenary())))edge=edge.withRailFittings(prior);
         }
         return sameNodeShape(before.start(),after.start())&&sameNodeShape(before.end(),after.end())
-                &&before.edge().equals(edge.withGantries(before.edge().gantries()));
+                &&before.edge().equals(edge.withGantries(before.edge().gantries()).withStreetLights(before.edge().streetLights()));
     }
     private static boolean sameNodeShape(RoadGraph.Node before,RoadGraph.Node after){
         return before.equals(new RoadGraph.Node(after.id(),after.position(),after.rules(),after.socket(),after.signals(),
                 after.curveCut(),after.oneSide(),after.mainPort(),before.furniture()));
     }
     static boolean onlyFixtures(EditHistory.Change change){
-        if(change.before().isEmpty()||change.before().size()!=change.after().size()||!change.previous().equals(change.next()))return false;
+        if(change.before().isEmpty()||change.before().size()!=change.after().size())return false;
+        boolean lamp=false;
         boolean changed=false;
         for(int i=0;i<change.before().size();i++){
             var before=change.before().get(i);var after=change.after().get(i);
             if(!sameRoadShape(before,after))return false;
+            if(!before.edge().streetLights().equals(after.edge().streetLights())){
+                if(change.before().size()!=1||LampEdits.index(before,after)<0)return false;
+                lamp=true;
+            }
             changed|=!before.equals(after);
         }
-        return changed;
+        return changed&&(lamp||change.previous().equals(change.next()));
     }
     static EditHistory.Change preserveTerrain(GraphStorage store,EditHistory.Change change){
         var terrain=TerrainEdits.subset(store.terrain,change.before());
@@ -42,6 +47,10 @@ final class FixtureEdits {
             var road=change.after().get(i);var current=store.spatial.get(road.edge().id());
             if(current==null||!current.segment().equals(change.before().get(i)))throw new IllegalArgumentException("设施所在道路已变化");
             var edge=current.presented().edge().withGantries(store.spatial.guided(road).edge().gantries());
+            if(!current.segment().edge().streetLights().equals(road.edge().streetLights())){
+                var visibleLights=road.edge().streetLights().stream().filter(l->StreetLights.supportedMedian(road,current.ribbon(),l)).toList();
+                edge=edge.withStreetLights(visibleLights);
+            }
             if(!road.edge().rail().sources().isEmpty())edge=edge.withRailFittings(road.edge().rail().fittings());
             var visible=new RoadGraph.Segment(road.start(),road.end(),edge);
             result.add(SpatialRoads.Geometry.withFixtures(current,road,visible));
@@ -53,6 +62,8 @@ final class FixtureEdits {
         for(var next:geometry){
             var before=store.spatial.get(next.segment().edge().id());
             if(before==null||!change.before().contains(before.segment()))throw new IllegalArgumentException("设施所在道路已变化");
+            if(!before.segment().edge().streetLights().equals(next.segment().edge().streetLights()))
+                LampEdits.validate(player,before,next,change);
             store.spatial.validateFixtures(before,next);
             var oldParts=new HashSet<>(before.fixtures());
             for(var part:next.fixtures())if(!oldParts.contains(part)){
@@ -70,6 +81,7 @@ final class FixtureEdits {
             EditorServer.requireOwner(player,road);
         }
         var before=List.copyOf(roads.values());
+        if(message.getString("Op").equals("streetLight"))return LampEdits.change(before,message);
         if(message.getString("Op").equals("rampSign")){
             if(before.size()!=1)throw new IllegalArgumentException("请选择一个标牌");
             var road=before.get(0);var signs=new ArrayList<>(road.edge().gantries());

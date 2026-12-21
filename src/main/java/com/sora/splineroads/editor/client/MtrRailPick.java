@@ -9,6 +9,18 @@ import org.mtr.core.data.TransportMode;
 import org.mtr.mod.client.MinecraftClientData;
 
 final class MtrRailPick {
+    static java.util.List<BlockPos> openSidings(){
+        var positions=new java.util.ArrayList<BlockPos>();
+        var data=MinecraftClientData.getInstance();
+        if(data!=null)for(var node:data.positionsToRail.entrySet()){
+            var edges=node.getValue();
+            if(edges.size()!=1)continue;
+            var rail=edges.values().iterator().next();
+            if(rail.isSiding()&&rail.isValid()&&rail.getTransportMode()==TransportMode.TRAIN)
+                positions.add(block(node.getKey()));
+        }
+        return positions;
+    }
     static RailSelection.Hit track(Vec3 eye,Vec3 direction){
         var data=MinecraftClientData.getInstance();
         var end=eye.add(direction.scale(510));double nearest=Double.POSITIVE_INFINITY;

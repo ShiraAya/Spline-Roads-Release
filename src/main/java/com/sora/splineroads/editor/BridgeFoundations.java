@@ -7,6 +7,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Blocks;
 
 /** Resolve bearings during preview. Skipping one span never advances the station of the next. */
@@ -199,7 +200,7 @@ final class BridgeFoundations {
             if(!preferred.contains(shift))attempts.add(new Attempt(shift,lateral,false));
         return attempts;
     }
-    private static List<BridgePiers.Pier> resolve(ServerLevel level,SpatialRoads.Geometry g,List<RoadEnvelope.Deck> obstacles,
+    static List<BridgePiers.Pier> resolve(LevelReader level,SpatialRoads.Geometry g,List<RoadEnvelope.Deck> obstacles,
             List<RoadEnvelope.Deck> availableSeats,List<BridgePiers.Span> spans,Function<BlockPos,BlockState> blocks,TreeSet<Double> crossSections,TreeSet<Double> rampSections,List<BridgePiers.Pier> sharedRows){
         var edge=g.segment().edge();var ribbon=g.ribbon();var result=new ArrayList<BridgePiers.Pier>();
         var indexed=new DeckClipIndex(obstacles);
@@ -305,7 +306,7 @@ final class BridgeFoundations {
     }
 
     private record PortalFoot(double lateral,double floor){}
-    private static BridgePiers.Pier fallbackPortal(ServerLevel level,Function<BlockPos,BlockState> blocks,
+    private static BridgePiers.Pier fallbackPortal(LevelReader level,Function<BlockPos,BlockState> blocks,
             SpatialRoads.Geometry geometry,double at,DeckClipIndex obstacles,DeckClipIndex seats){
         var edge=geometry.segment().edge();var path=geometry.ribbon();var row=path.station(at);
         double width=edge.profile().width()*row.widthScale(),first=width/2+1.4;
@@ -330,7 +331,7 @@ final class BridgeFoundations {
         }
         return null;
     }
-    private static List<PortalFoot> portalFeet(ServerLevel level,Function<BlockPos,BlockState> blocks,
+    private static List<PortalFoot> portalFeet(LevelReader level,Function<BlockPos,BlockState> blocks,
             RoadRibbon.Station row,int side,double first,double roof,DeckClipIndex obstacles,DeckClipIndex seats,boolean mayCut){
         var result=new ArrayList<PortalFoot>();
         // The two sides are surveyed independently; a verge obstruction on one
@@ -359,7 +360,7 @@ final class BridgeFoundations {
         }
         return decks.stream().map(d->new RoadEnvelope.Deck(d.a(),d.b(),d.c(),d.clearance(),d.strip(),d.thickness(),false,d.pier(),d.contact())).toList();
     }
-    static double foundation(ServerLevel level,Function<BlockPos,BlockState> blocks,Point3 head,double width,DeckClipIndex roads,double rightX,double rightZ){
+    static double foundation(LevelReader level,Function<BlockPos,BlockState> blocks,Point3 head,double width,DeckClipIndex roads,double rightX,double rightZ){
         double pavement=BridgePiers.seatHeight(head,width,roads,rightX,rightZ);
         if(Double.isFinite(pavement))return pavement;
         int terrain=foundation(level,blocks,head,width,rightX,rightZ);
@@ -372,7 +373,7 @@ final class BridgeFoundations {
         cells.removeIf(c->faces.stream().noneMatch(f->f.heights(c.x(),c.z(),c.x()+1,c.z()+1)!=null));
         return cells;
     }
-    private static int foundation(ServerLevel level,Function<BlockPos,BlockState> blocks,Point3 head,double width,double rightX,double rightZ){
+    private static int foundation(LevelReader level,Function<BlockPos,BlockState> blocks,Point3 head,double width,double rightX,double rightZ){
         int floor=Integer.MAX_VALUE;
         var pos=new BlockPos.MutableBlockPos();var cells=foundationCells(head,width,rightX,rightZ);
         for(var cell:cells){
@@ -391,13 +392,13 @@ final class BridgeFoundations {
         }
         return floor;
     }
-    private static boolean fits(ServerLevel level,Function<BlockPos,BlockState> blocks,BridgePiers.Pier candidate,DeckClipIndex obstacles,boolean mayCut){
+    private static boolean fits(LevelReader level,Function<BlockPos,BlockState> blocks,BridgePiers.Pier candidate,DeckClipIndex obstacles,boolean mayCut){
         return fitsParts(level,blocks,candidate.parts(),obstacles,mayCut);
     }
-    static boolean fitsParts(ServerLevel level,Function<BlockPos,BlockState> blocks,List<RoadFixtures.Part> parts,DeckClipIndex obstacles,boolean mayCut){
+    static boolean fitsParts(LevelReader level,Function<BlockPos,BlockState> blocks,List<RoadFixtures.Part> parts,DeckClipIndex obstacles,boolean mayCut){
         return fitsParts(level,blocks,parts,obstacles,mayCut,state->true);
     }
-    static boolean fitsParts(ServerLevel level,Function<BlockPos,BlockState> blocks,List<RoadFixtures.Part> parts,
+    static boolean fitsParts(LevelReader level,Function<BlockPos,BlockState> blocks,List<RoadFixtures.Part> parts,
                              DeckClipIndex obstacles,boolean mayCut,java.util.function.Predicate<BlockState> allowed){
         var pos=new BlockPos.MutableBlockPos();var local=new ArrayList<RoadEnvelope.Deck>();
         for(var part:parts)for(var face:part.collision()){
@@ -423,6 +424,7 @@ final class BridgeFoundations {
             var s=g.segment();var e=s.edge();
             if(e.structure()!=RoadGraph.Structure.AUTO||!e.supports().resolved())continue;
             var old=previous.get(e.id());
+            if(PierPriority.onlySupports(old,s))continue;
             if(old!=null&&old.edge().supports().equals(e.supports())&&old.curve().equals(s.curve())
                     &&old.edge().profile().sameBaseAs(e.profile()))continue;
             if(!exposedSpans(level,g).equals(e.supports().spans()))
@@ -446,7 +448,17 @@ final class BridgeFoundations {
         nearby.removeAll(authored);nearby.removeAll(removed);
         for(var id:nearby)seats.addAll(seatingDecks(store.spatial.solid(id),store.spatial.get(id).segment()));
         var indexed=new DeckClipIndex(seats);
+        var empty=new DeckClipIndex(List.of());
         for(var g:geometry)for(var pier:g.segment().edge().supports().piers()){
+            var edge=g.segment().edge();var old=store.graph.segment(edge.id());
+            if(PierPriority.onlySupports(old,g.segment())&&!old.edge().supports().piers().contains(pier)){
+                // Validate the actual final state on commit and history replay.
+                // A later player edit is an obstruction, never permission to dig.
+                Function<BlockPos,BlockState> finalState=pos->finalBlocks.containsKey(pos)?finalBlocks.get(pos):
+                        com.sora.splineroads.RoadCollisionBlocks.terrain(level,pos);
+                if(!fitsParts(level,finalState,BridgePiers.parts(pier,edge,g.decks()),empty,false,s->!s.hasBlockEntity()))
+                    throw new IllegalStateException("桥墩新位置已被占用，请重新预览："+pier.soffit());
+            }
             double half=pier.shared()!=null||pier.rightFloor()!=null?1.075:pier.single()?.75:.95;
             for(var p:pier.foundations()){
             double nativeFloor=BridgePiers.seatHeight(new Point3(p.x(),p.y()+1,p.z()),half*2,indexed,pier.rightX(),pier.rightZ());

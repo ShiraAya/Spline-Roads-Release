@@ -57,7 +57,7 @@ final class ParkingPanel {
             for(int n=0;n<8&&scanned<box.pages();n++){
                 var b=box.page(scanned++);
                 if(!level.hasChunkAt(new BlockPos(b.x(),start.getY(),b.z())))remote=true;
-                else partial=partial.next(ParkingArea.inspect(level,b,start.getY(),paving));
+                else partial=partial.next(ParkingArea.inspect(level,b,start.getY(),paving,box));
                 if(System.nanoTime()>=until)break;
             }
             if(scanned==box.pages()){
@@ -203,7 +203,7 @@ final class ParkingPanel {
             EditorStyle.label(g,"车位挡车器",x,258,1.12f,EditorStyle.TEXT);
         }
         g.fill(x,280,x+188,281,EditorStyle.LINE);
-        String area=box!=null?"框选 "+box.width()+" × "+box.depth()+" 米":paving?"框选平整空地":"在铺面内框选";
+        String area=box!=null?"框选 "+box.width()+" × "+box.depth()+" 米":paving?"从目标标高拖框":"在铺面内框选";
         EditorStyle.fitLabel(g,area,x,289,106,1.1f,EditorStyle.TEXT);
         EditorStyle.fitLabel(g,paving?"整片铺设":"四边各留 1 米",x+110,289,78,1.04f,EditorStyle.MUTED);
         if(lot!=null){
@@ -214,7 +214,7 @@ final class ParkingPanel {
             String info=paving&&box!=null?"铺面 "+box.area()+" 平方米":selected()?"0 个可用车位":"拖动选择区域，按区块施工";
             EditorStyle.fitLabel(g,info,x,310,188,1.13f,survey==null?EditorStyle.MUTED:EditorStyle.CYAN);
         }
-        String info=paving?(survey==null||remote?"只在平地铺设，不自动挖填":"替换地表 "+box.area()+" 格 · 清草 "+survey.grass()+" 格"):
+        String info=paving?(survey==null||remote?"按起点标高挖填、覆水、清障":"挖 "+survey.cut()+" · 填 "+survey.fill()+" · 水 "+survey.water()+" · 清障 "+survey.grass()):
             lot==null?"分区可逐块提交，保留中间通道":"占地 "+lot.widthX()+" × "+lot.widthZ()+" 米 · 保留原铺面";
         EditorStyle.fitLabel(g,info,x,331,188,1.05f,EditorStyle.MUTED);
         String hint=paving?"铺好后可在地面内多次划车位":"白线为车位，蓝色为通行车道";

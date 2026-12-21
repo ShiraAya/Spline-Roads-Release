@@ -95,10 +95,10 @@ final class FixturePanel {
                 legendSwitch(r+111,218,"距离",current.distance(),3);
             }
         }
-        if(hit.head()==null)ui.control(r+14,188+offset,188,25,hidden?"重新显示":"隐藏标牌",hidden,()->{hidden=!hidden;ui.clearTaperPreview();ui.redraw();});
+        if(hit.head()==null&&hit.lamp()==null)ui.control(r+14,188+offset,188,25,hidden?"重新显示":"隐藏标牌",hidden,()->{hidden=!hidden;ui.clearTaperPreview();ui.redraw();});
         ui.control(r+14,222+offset,188,25,ui.facilitySnapLabel(),ui.facilitySnap(),()->{ui.toggleFacilitySnap();if(ui.facilitySnap())snap(Double.NaN,Double.NaN);ui.clearTaperPreview();ui.redraw();});
-        ui.control(r+14,254+offset,91,25,"↶ 15°",false,()->rotate(-1));
-        ui.control(r+111,254+offset,91,25,"15° ↷",false,()->rotate(1));
+        ui.control(r+14,254+offset,91,25,hit.lamp()!=null?"左转 15°":"↶ 15°",false,()->rotate(-1));
+        ui.control(r+111,254+offset,91,25,hit.lamp()!=null?"右转 15°":"15° ↷",false,()->rotate(1));
         ui.control(r+14,287+offset,91,26,"预览修改",false,this::preview);
         ui.control(r+111,287+offset,91,26,"确认变更",true,ui::confirmTaper).active=ui.taperReady();
         if(hit.gantry()&&hit.gantryValue().kind().available())ui.control(r+14,321+offset,188,25,"架体与文字属性",false,()->ui.openGantryProperties(hit));
@@ -110,6 +110,11 @@ final class FixturePanel {
         EditorStyle.label(g,"设施选择",15,11,1.3f,EditorStyle.TEXT);
         EditorStyle.box(g,r,48,217,optionalPanels()?371:309,EditorStyle.PANEL,EditorStyle.LINE);
         EditorStyle.label(g,hit.title(),r+14,65,1.4f,EditorStyle.TEXT);
+        if(hit.lamp()!=null){
+            var p=hit.foot().add(shift);
+            EditorStyle.fitLabel(g,"拖动灯杆或灯头，预览后确认",r+14,136,188,1,EditorStyle.MUTED);
+            EditorStyle.fitLabel(g,String.format(Locale.ROOT,"X %.2f  Y %.2f  Z %.2f",p.x(),p.y(),p.z()),r+14,161,188,1,EditorStyle.TEXT);
+        }
         if(hit.head()!=null)EditorStyle.fitLabel(g,"相位与时长可在路口信号面板调整",r+14,144,188,1,EditorStyle.MUTED);
         EditorStyle.fitLabel(g,ui.facilityMoveHint(),20,398,Math.min(w-40,400),1,EditorStyle.MUTED);
         EditorStyle.box(g,12,410,Math.min(w-24,340),36,EditorStyle.PANEL,EditorStyle.LINE);
@@ -141,10 +146,23 @@ final class FixturePanel {
         }
         if(Double.isFinite(lift))shift=shift.add(new Point3(0,lift,0));
     }
+    boolean currentTarget(){
+        if(hit==null||hit.lamp()==null)return true;
+        var road=CityEditor.surface(hit.road().segment().edge().id());
+        if(road==null||road.version()!=hit.road().version())return false;
+        var lights=road.segment().edge().streetLights();
+        return hit.index()>=0&&hit.index()<lights.size()&&hit.lamp().equals(lights.get(hit.index()))
+            &&GantryPicking.editableLamp(road,hit.lamp());
+    }
     private void preview(){
         try{
             var tag=new CompoundTag();
-            if(hit.gantry()){
+            if(hit.lamp()!=null){
+                if(!currentTarget()){ui.clearTaperPreview();throw new IllegalArgumentException("路灯已变化，请返回选择后重新点选");}
+                tag.putUUID("Road",hit.road().segment().edge().id());tag.putInt("LampIndex",hit.index());
+                tag.put("LampFoot",GraphStorage.point(hit.foot()));tag.put("Shift",GraphStorage.point(shift));
+                tag.putInt("Rotation",rotation);ui.previewFixture("streetLight",tag);
+            }else if(hit.gantry()){
                 tag.putUUID("FixtureId",hit.gantryValue().id());tag.put("Shift",GraphStorage.point(shift));tag.putInt("Rotation",rotation);
                 tag.putBoolean("Hidden",hidden);tag.put("Legends",GraphStorage.guideLegends(legends));ui.previewFixture("rampSign",tag);
             }else{

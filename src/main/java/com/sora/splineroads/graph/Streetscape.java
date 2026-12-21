@@ -297,7 +297,7 @@ public final class Streetscape {
         return left!=CrossSection.Flow.NONE&&right!=CrossSection.Flow.NONE&&left!=right;
     }
     private static boolean endsHere(int branchSide,double center,boolean divider){
-        return branchSide==0||!divider&&center*branchSide>0;
+        return branchSide==0||!divider&&(branchSide==RoadRibbon.ESTATE_BOTH||center*branchSide>0);
     }
     static boolean masked(RoadRibbon.Station a,RoadRibbon.Station b,double at,double width,List<RoadEnvelope.Deck> cuts){
         if(cuts.isEmpty())return false;
@@ -536,6 +536,14 @@ public final class Streetscape {
     static final List<HedgeTier> HEDGE=List.of(new HedgeTier(.25,.06,.26,.55,0xff72a14d),
             new HedgeTier(.425,.04,.82,.25,0xff80ae56));
     static final int CURB_COLOR=STONE;
+    /** Decorative fill of an SR planting seat. Trees, edging and any other
+     * feature must remain protected even on wide bearing strips. */
+    public static boolean plantingFill(RoadFixtures.Part part){
+        if(part.surface()==RoadFixtures.Surface.SOIL)return part.height()==.245&&part.color()==0xffcab5a0;
+        if(part.surface()==RoadFixtures.Surface.LEAVES)for(var tier:HEDGE)
+            if(part.color()==tier.color()&&part.height()==tier.height())return true;
+        return false;
+    }
     // Fit the same cross section on either side of a shared station, independent of authored width.
     private static void fittedPlanting(List<RoadFixtures.Part> out,RoadRibbon.Station a,RoadRibbon.Station b,Bed bed){
         double wa=a.widthScale(),wb=b.widthScale();

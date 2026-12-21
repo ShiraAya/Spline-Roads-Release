@@ -64,7 +64,10 @@ public final class RailSelection {
         done.orTimeout(15,TimeUnit.SECONDS).whenComplete((v,e)->pending.remove(owner,request));
         return done;
     }
-    public static void tick(Object simulator){if(!pending.isEmpty())MtrTracks.tick(simulator);}
+    public static void tick(Object simulator){
+        com.sora.splineroads.editor.MetroBridge.tick(simulator);
+        if(!pending.isEmpty())MtrTracks.tick(simulator);
+    }
     public static void cancel(UUID id){var request=pending.remove(id);if(request!=null)request.result.cancel(false);}
     private RailSelection(){}
 }
