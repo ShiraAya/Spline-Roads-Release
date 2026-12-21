@@ -10,8 +10,9 @@ import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
-import com.mojang.blaze3d.vertex.BufferBuilder.DrawState;
-import com.mojang.blaze3d.vertex.BufferBuilder.RenderedBuffer;
+import com.mojang.blaze3d.vertex.MeshData.DrawState;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexBuffer.Usage;
 import com.mojang.blaze3d.vertex.VertexFormatElement.Type;
 import com.sora.splineroads.editor.ClientRoadMaps;
@@ -105,9 +106,9 @@ final class RoadMesh implements MultiBufferSource, AutoCloseable {
    static boolean terrainPavement;
    private static final Map<ShaderInstance, Integer> diffuseUnits = new WeakHashMap<>();
    private static final Map<AbstractTexture, Integer> filteredTextures = new IdentityHashMap<>();
-   static final RenderType tollStructure = RenderType.entityCutout(new ResourceLocation("splineroads", "textures/road/white.png"));
-   static final RenderType signBody = RenderType.entitySolid(new ResourceLocation("splineroads", "textures/road/white.png"));
-   private static final RenderType signSteel = RenderType.entitySolid(new ResourceLocation("minecraft", "textures/block/iron_block.png"));
+   static final RenderType tollStructure = RenderType.entityCutout(ResourceLocation.fromNamespaceAndPath("splineroads", "textures/road/white.png"));
+   static final RenderType signBody = RenderType.entitySolid(ResourceLocation.fromNamespaceAndPath("splineroads", "textures/road/white.png"));
+   private static final RenderType signSteel = RenderType.entitySolid(ResourceLocation.fromNamespaceAndPath("minecraft", "textures/block/iron_block.png"));
    static final RenderType signMetal = new RenderType(
       "splineroads_sign_metal", signSteel.format(), signSteel.mode(), signSteel.bufferSize(), signSteel.affectsCrumbling(), false, () -> {
          signSteel.setupRenderState();
@@ -119,7 +120,7 @@ final class RoadMesh implements MultiBufferSource, AutoCloseable {
          signSteel.clearRenderState();
       }
    ) {};
-   static final RenderType signPlate = RenderType.text(new ResourceLocation("splineroads", "textures/road/white.png"));
+   static final RenderType signPlate = RenderType.text(ResourceLocation.fromNamespaceAndPath("splineroads", "textures/road/white.png"));
    static final RenderType tollBoard = new RenderType(
       "splineroads_toll_board", signPlate.format(), signPlate.mode(), signPlate.bufferSize(), signPlate.affectsCrumbling(), false, () -> {
          signPlate.setupRenderState();
@@ -138,9 +139,9 @@ final class RoadMesh implements MultiBufferSource, AutoCloseable {
          RenderSystem.enableCull();
       }, () -> signPlate.clearRenderState()
    ) {};
-   static final RenderType signalLenses = RenderType.beaconBeam(new ResourceLocation("splineroads", "textures/road/white.png"), false);
-   static final RenderType emissive = RenderType.eyes(new ResourceLocation("splineroads", "textures/road/white.png"));
-   static final RenderType markings = RenderType.entityCutoutNoCull(new ResourceLocation("splineroads", "textures/road/white.png"), false);
+   static final RenderType signalLenses = RenderType.beaconBeam(ResourceLocation.fromNamespaceAndPath("splineroads", "textures/road/white.png"), false);
+   static final RenderType emissive = RenderType.eyes(ResourceLocation.fromNamespaceAndPath("splineroads", "textures/road/white.png"));
+   static final RenderType markings = RenderType.entityCutoutNoCull(ResourceLocation.fromNamespaceAndPath("splineroads", "textures/road/white.png"), false);
 
    RoadMesh(RoadRibbon path, JunctionSurface mouth, List<?> boundary, List<?> fixtures, List<?> crossings, boolean selected, boolean paint, long stamp) {
       this.path = path;
@@ -199,6 +200,7 @@ final class RoadMesh implements MultiBufferSource, AutoCloseable {
 
    private static VertexConsumer vertex(VertexConsumer v, Matrix4f m, Point3 p, double lift, long lightPosition, int skyCap) {
       if (v instanceof RoadMesh.LocalBuilder b) {
+         b.prepareVertex();
          if (b.recordLighting) {
             b.light(lightPosition, skyCap);
          }
@@ -207,9 +209,9 @@ final class RoadMesh implements MultiBufferSource, AutoCloseable {
             b.markings.vertex(p, lift);
          }
 
-         return v.vertex(p.x() - b.origin.x(), p.y() + lift - b.origin.y(), p.z() - b.origin.z());
+         return v.addVertex((float)(p.x() - b.origin.x()), (float)(p.y() + lift - b.origin.y()), (float)(p.z() - b.origin.z()));
       } else {
-         return v.vertex(m, (float)p.x(), (float)(p.y() + lift), (float)p.z());
+         return v.addVertex(m, (float)p.x(), (float)(p.y() + lift), (float)p.z());
       }
    }
 
@@ -248,7 +250,7 @@ final class RoadMesh implements MultiBufferSource, AutoCloseable {
       if (this.cancelled.getAsBoolean()) {
          throw new CancellationException();
       } else {
-         RenderedBuffer data = builder.endOrDiscardIfEmpty();
+         MeshData data = builder.endOrDiscardIfEmpty();
          if (data != null) {
             RoadMesh.LightBuffer lighting = null;
 
@@ -260,7 +262,7 @@ final class RoadMesh implements MultiBufferSource, AutoCloseable {
                   this.preparedUploads.add(new RoadMesh.PreparedUpload(builder.type, data, lighting));
                }
             } catch (RuntimeException var5) {
-               data.release();
+               data.close();
                if (lighting != null) {
                   lighting.close();
                }
@@ -336,8 +338,8 @@ final class RoadMesh implements MultiBufferSource, AutoCloseable {
                try {
                   DrawState state = part.data.drawState();
                   geometryUploads++;
-                  geometryUploadBytes = geometryUploadBytes + state.vertexBufferSize();
-                  largestStreamUploadBytes = Math.max(largestStreamUploadBytes, (long)state.vertexBufferSize());
+                  geometryUploadBytes = geometryUploadBytes + (state.vertexCount()*state.format().getVertexSize());
+                  largestStreamUploadBytes = Math.max(largestStreamUploadBytes, (long)(state.vertexCount()*state.format().getVertexSize()));
                   streamedVertices = streamedVertices + state.vertexCount();
                   vbo.bind();
                   part.consumed = true;
@@ -405,7 +407,7 @@ final class RoadMesh implements MultiBufferSource, AutoCloseable {
    }
 
    private VertexBuffer upload(RoadMesh.LocalBuilder builder) {
-      RenderedBuffer data = builder.endOrDiscardIfEmpty();
+      MeshData data = builder.endOrDiscardIfEmpty();
       if (data == null) {
          return null;
       } else {
@@ -421,7 +423,7 @@ final class RoadMesh implements MultiBufferSource, AutoCloseable {
             }
 
             geometryUploads++;
-            geometryUploadBytes = geometryUploadBytes + state.vertexBufferSize();
+            geometryUploadBytes = geometryUploadBytes + (state.vertexCount()*state.format().getVertexSize());
             vbo.bind();
             consumed = true;
             vbo.upload(data);
@@ -433,7 +435,7 @@ final class RoadMesh implements MultiBufferSource, AutoCloseable {
             return vbo;
          } catch (RuntimeException var7) {
             if (!consumed) {
-               data.release();
+               data.close();
             }
 
             if (lighting != null) {
@@ -469,9 +471,9 @@ final class RoadMesh implements MultiBufferSource, AutoCloseable {
 
    private static void recycle(RoadMesh.LocalBuilder builder) {
       if (builder.building()) {
-         RenderedBuffer unfinished = builder.endOrDiscardIfEmpty();
+         MeshData unfinished = builder.endOrDiscardIfEmpty();
          if (unfinished != null) {
-            unfinished.release();
+            unfinished.close();
          }
       }
 
@@ -514,8 +516,9 @@ final class RoadMesh implements MultiBufferSource, AutoCloseable {
          shader.PROJECTION_MATRIX.set(projection);
       }
 
-      if (shader.INVERSE_VIEW_ROTATION_MATRIX != null) {
-         shader.INVERSE_VIEW_ROTATION_MATRIX.set(WORLD_AXES);
+      var inverseRotation=shader.getUniform("IViewRotMat");
+      if (inverseRotation != null) {
+         inverseRotation.set(WORLD_AXES);
       }
 
       if (shader.COLOR_MODULATOR != null) {
@@ -818,7 +821,7 @@ final class RoadMesh implements MultiBufferSource, AutoCloseable {
 
       for (RoadMesh.PreparedUpload part : this.preparedUploads) {
          if (!part.consumed) {
-            part.data.release();
+            part.data.close();
             part.consumed = true;
          }
 
@@ -917,16 +920,16 @@ final class RoadMesh implements MultiBufferSource, AutoCloseable {
       static RoadMesh.LightBuffer capture(DrawState state, ByteBuffer original, RoadMesh.LocalBuilder builder) {
          if (!hasSamples(builder)) {
             return null;
-         } else if (builder.lightVertices == state.vertexCount() && !state.indexOnly()) {
+         } else if (builder.lightVertices == state.vertexCount()) {
             VertexFormat format = state.format();
             int attribute = -1;
             int offset = -1;
 
             for (int i = 0; i < format.getElements().size(); i++) {
                VertexFormatElement e = (VertexFormatElement)format.getElements().get(i);
-               if (e.getUsage() == com.mojang.blaze3d.vertex.VertexFormatElement.Usage.UV && e.getIndex() == 2) {
+               if (e.usage() == com.mojang.blaze3d.vertex.VertexFormatElement.Usage.UV && e.index() == 2) {
                   attribute = i;
-                  offset = format.getOffset(i);
+                  offset = format.getOffset(e);
                   break;
                }
             }
@@ -935,7 +938,7 @@ final class RoadMesh implements MultiBufferSource, AutoCloseable {
                return null;
             } else {
                VertexFormatElement element = (VertexFormatElement)format.getElements().get(attribute);
-               if (element.getType() == Type.SHORT && element.getCount() == 2 && element.getByteSize() == 4) {
+               if (element.type() == Type.SHORT && element.count() == 2 && element.byteSize() == 4) {
                   int stride = format.getVertexSize();
                   int count = state.vertexCount();
                   if (offset >= 0 && offset + 4 <= stride && original.remaining() >= (long)count * stride) {
@@ -1047,7 +1050,7 @@ final class RoadMesh implements MultiBufferSource, AutoCloseable {
       }
    }
 
-   private static final class LocalBuilder extends BufferBuilder {
+   private static final class LocalBuilder implements VertexConsumer {
       Point3 origin;
       GroundMarkingBuffer.Layout markings;
       RoadMesh owner;
@@ -1059,9 +1062,39 @@ final class RoadMesh implements MultiBufferSource, AutoCloseable {
       int lightVertices;
       boolean recordLighting;
 
-      LocalBuilder() {
-         super(256);
+      private final ByteBufferBuilder storage=new ByteBufferBuilder(4096);
+      private BufferBuilder output;
+      void begin(com.mojang.blaze3d.vertex.VertexFormat.Mode mode, VertexFormat format) {
+         output=new BufferBuilder(storage,mode,format);
       }
+      boolean building(){return output!=null;}
+      MeshData endOrDiscardIfEmpty(){
+         var data=output.build();
+         output=null;
+         return data;
+      }
+      void discard(){storage.discard();}
+      void prepareVertex(){
+         // 1.21 completes the previous vertex when the next one begins. Split
+         // before recording the next lighting sample so both counts agree.
+         if(owner!=null && owner.background && chunkVertices>=8192){
+            owner.finishChunk(this);
+            begin(type.mode(),type.format());
+            lightVertices=0;
+            chunkVertices=0;
+         }
+      }
+      @Override public VertexConsumer addVertex(float x,float y,float z){
+         prepareVertex();
+         output.addVertex(x,y,z);
+         chunkVertices++;
+         return this;
+      }
+      @Override public VertexConsumer setColor(int r,int g,int b,int a){output.setColor(r,g,b,a);return this;}
+      @Override public VertexConsumer setUv(float u,float v){output.setUv(u,v);return this;}
+      @Override public VertexConsumer setUv1(int u,int v){output.setUv1(u,v);return this;}
+      @Override public VertexConsumer setUv2(int u,int v){output.setUv2(u,v);return this;}
+      @Override public VertexConsumer setNormal(float x,float y,float z){output.setNormal(x,y,z);return this;}
 
       void light(long position, int skyCap) {
          if (this.lightVertices == this.lightPositions.length) {
@@ -1073,26 +1106,17 @@ final class RoadMesh implements MultiBufferSource, AutoCloseable {
          this.skyCaps[this.lightVertices++] = (byte)skyCap;
       }
 
-      public void endVertex() {
-         super.endVertex();
-         if (this.owner != null && this.owner.background && ++this.chunkVertices == 8192) {
-            this.owner.finishChunk(this);
-            this.begin(this.type.mode(), this.type.format());
-            this.lightVertices = 0;
-            this.chunkVertices = 0;
-         }
-      }
    }
 
    private static final class PreparedUpload {
       final RenderType type;
-      final RenderedBuffer data;
+      final MeshData data;
       final RoadMesh.LightBuffer lighting;
       final LongIterator positions;
       boolean sampled;
       boolean consumed;
 
-      PreparedUpload(RenderType type, RenderedBuffer data, RoadMesh.LightBuffer lighting) {
+      PreparedUpload(RenderType type, MeshData data, RoadMesh.LightBuffer lighting) {
          this.type = type;
          this.data = data;
          this.lighting = lighting;

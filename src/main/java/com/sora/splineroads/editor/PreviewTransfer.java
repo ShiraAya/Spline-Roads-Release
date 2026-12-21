@@ -79,7 +79,7 @@ public final class PreviewTransfer {
         received += bytes.length;
         if (received < total) return null;
         try (var input = new DataInputStream(new ByteArrayInputStream(data))) {
-            var result = NbtIo.read(input, new NbtAccounter(MAX));
+            var result = NbtIo.read(input, NbtAccounter.create(MAX));
             if (input.available() != 0 || !("customCatalog".equals(part.getString("Action"))?"customCatalog":"status").equals(result.getString("Action")) || result.contains("PreviewPart")
                     || !result.getString("Dimension").equals(part.getString("Dimension"))
                     || result.getLong("Request") != part.getLong("Request")) throw invalid();

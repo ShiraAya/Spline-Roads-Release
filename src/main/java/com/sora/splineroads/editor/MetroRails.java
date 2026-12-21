@@ -71,10 +71,11 @@ final class MetroRails {
         double radius=rise==0?0:Math.min(600,run*run/(10*rise));
         var shape=rise==0?Rail.Shape.QUADRATIC:Rail.Shape.TWO_RADII;
         return switch(s.kind()){
-            case PLATFORM -> Rail.newPlatformRail(p,a,q,b,shape,radius,style,mode);
-            case TURNBACK -> Rail.newTurnBackRail(p,a,q,b,shape,radius,style,mode);
-            case ACCESS -> Rail.newRail(p,a,q,b,shape,radius,style,40,40,false,false,true,false,true,mode);
-            case MAIN -> Rail.newRail(p,a,q,b,shape,radius,style,80,0,false,false,true,false,true,mode);
+            // SR specifies grade and radius, with neutral cant at all MTR 4.1 tilt points.
+            case PLATFORM -> Rail.newPlatformRail(p,a,q,b,shape,radius,0L,0,0,0,0,0,0,0,0,0,0,0,style,mode);
+            case TURNBACK -> Rail.newTurnBackRail(p,a,q,b,shape,radius,0L,0,0,0,0,0,0,0,0,0,0,0,style,mode);
+            case ACCESS -> Rail.newRail(p,a,q,b,shape,radius,0L,0,0,0,0,0,0,0,0,0,0,0,style,40,40,false,false,true,false,true,mode);
+            case MAIN -> Rail.newRail(p,a,q,b,shape,radius,0L,0,0,0,0,0,0,0,0,0,0,0,style,80,0,false,false,true,false,true,mode);
         };
     }
     private void add(BlockPos p,Angle a,BlockPos q,Angle b,Kind kind,int station,int track){
@@ -93,8 +94,8 @@ final class MetroRails {
         var samples=new ArrayList<Vec3>(n+1);
         for(int i=0;i<=n;i++){
             var v=math.getPosition(length*i/n,reverse);
-            var sample=new Vec3(v.x,v.y,v.z);
-            if(!Double.isFinite(v.x+v.y+v.z)||i>0&&sample.distanceTo(samples.get(i-1))>.75)
+            var sample=new Vec3(v.x(),v.y(),v.z());
+            if(!Double.isFinite(v.x()+v.y()+v.z())||i>0&&sample.distanceTo(samples.get(i-1))>.75)
                 throw new IllegalArgumentException("MTR 轨道不连续，请调整站位 · "+p.toShortString());
             samples.add(sample);
         }
@@ -105,7 +106,7 @@ final class MetroRails {
             throw new IllegalArgumentException("轨道朝向不符，请调整节点 · "+p.toShortString());
         spans.add(new Span(p,q,a.ordinal(),b.ordinal(),kind,station,track,samples));
     }
-    private static boolean tangent(Vec3 v,Angle a){return v.x*a.cos+v.z*a.sin>v.horizontalDistance()*.995;}
+    private static boolean tangent(Vec3 v,Angle a){return v.x()*a.cos+v.z()*a.sin>v.horizontalDistance()*.995;}
     private void link(BlockPos p,Angle a,BlockPos q,Angle b,int track){
         if(track==1)add(p,a,q,b,Kind.MAIN,-1,track);
         else add(q,b,p,a,Kind.MAIN,-1,track);

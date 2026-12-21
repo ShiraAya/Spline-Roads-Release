@@ -136,7 +136,6 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.HitResult.Type;
-import net.minecraftforge.client.event.ViewportEvent.ComputeCameraAngles;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
@@ -5777,12 +5776,10 @@ final class EditorScreen extends Screen {
       return false;
    }
 
-   void opticalPose(ComputeCameraAngles event) {
-      if (event.getCamera().getEntity() == this.camera) {
-         event.getCamera().setPosition(this.camera.position());
-         event.setYaw(this.yaw);
-         event.setPitch(this.pitch);
-         event.setRoll(0.0F);
+   void opticalPose(net.minecraft.client.Camera event) {
+      if (event.getEntity() == this.camera) {
+         event.setPosition(this.camera.position());
+         event.setRotation(this.yaw,this.pitch);
       }
    }
 
@@ -8469,12 +8466,12 @@ final class EditorScreen extends Screen {
       }
    }
 
-   public boolean mouseScrolled(double x, double y, double amount) {
+   public boolean mouseScrolled(double x, double y, double horizontal, double amount) {
       if (this.blockMode() && hasControlDown()) {
          this.blockTool.rotate(amount > 0.0 ? 1 : -1);
          return true;
       } else if (!this.cameraInView(x, y)) {
-         return super.mouseScrolled(x / this.scale(), y / this.scale(), amount);
+         return super.mouseScrolled(x / this.scale(), y / this.scale(), horizontal, amount);
       } else if (hasControlDown() && amount != 0.0) {
          int steps = amount > 0.0 ? 1 : -1;
          if (this.decorMode() && !this.removingDecor) {
@@ -11731,4 +11728,7 @@ final class EditorScreen extends Screen {
 
    record TollDraft(RoadRibbon ribbon, CrossSection profile, List<RoadPaint.Strip> ink) {
    }
+
+    // The editor draws over the active world. Screen.render now calls this hook itself.
+    @Override public void renderBackground(GuiGraphics graphics,int x,int y,float delta) {}
 }

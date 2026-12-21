@@ -9,23 +9,20 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.chunk.storage.ChunkSerializer;
 import net.minecraft.world.level.chunk.storage.IOWorker;
-import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.event.level.ChunkDataEvent;
 import net.minecraft.nbt.*;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.storage.LevelResource;
 
 /** One write-ahead record per dimension. Only operations that actually change blocks pay the flush cost. */
-final class TerrainJournal {
+public final class TerrainJournal {
     private static final TicketType<UUID> SAVE_TICKET=TicketType.create("splineroads_terrain_save",UUID::compareTo);
     private static final Map<ServerLevel,Pending> pending=new java.util.concurrent.ConcurrentHashMap<>();
     private static final String CHUNK_TRANSACTION="SplineRoadsTerrainTransaction";
-    static void markSnapshot(ChunkDataEvent.Save event){
-        if(!(event.getLevel() instanceof ServerLevel level))return;
+    public static void markSnapshot(ServerLevel level,net.minecraft.world.level.chunk.ChunkAccess chunk,CompoundTag data){
         var save=pending.get(level);
-        if(save!=null&&save.queued&&save.affected.contains(event.getChunk().getPos()))
-            event.getData().putUUID(CHUNK_TRANSACTION,save.id);
+        if(save!=null&&save.queued&&save.affected.contains(chunk.getPos()))
+            data.putUUID(CHUNK_TRANSACTION,save.id);
     }
     private static final class Pending {
         final UUID id;
@@ -83,7 +80,7 @@ final class TerrainJournal {
             try{
                 if(compressed!=null)Files.write(tmp,compressed);
                 else if(interchange)CheckpointCompression.write(tag,tmp);
-                else NbtIo.writeCompressed(tag,tmp.toFile());
+                else NbtIo.writeCompressed(tag,tmp);
                 try(var channel=FileChannel.open(tmp,StandardOpenOption.WRITE)){channel.force(true);}
                 Files.move(tmp,target,StandardCopyOption.ATOMIC_MOVE);
             }finally{Files.deleteIfExists(tmp);}
@@ -143,7 +140,6 @@ final class TerrainJournal {
             if(chunk==null)chunk=level.getChunk(pos.x,pos.z);
             level.getPoiManager().flush(pos);
             var data=ChunkSerializer.write(level,chunk);
-            MinecraftForge.EVENT_BUS.post(new ChunkDataEvent.Save(chunk,level,data));
             if(scanner instanceof IOWorker worker)save.writes.add(worker.store(pos,data));
             else chunks.chunkMap.write(pos,data);
             save.chunks.removeFirst();
@@ -192,7 +188,7 @@ final class TerrainJournal {
     static void recover(ServerLevel level,GraphStorage store,int written){
         var target=file(level);if(!Files.exists(target))return;
         try{
-            var t=NbtIo.readCompressed(target.toFile());
+            var t=NbtIo.readCompressed(target,net.minecraft.nbt.NbtAccounter.unlimitedHeap());
             var page=t.contains("Metro")?MetroPage.decode(t):null;
             var changes=page==null?TerrainEdits.decode(t.getList("Changes",Tag.TAG_COMPOUND)):page.changes(t.getBoolean("Undo"));
             var id=t.getUUID("Id");boolean committed=id.equals(store.lastTerrainTransaction);

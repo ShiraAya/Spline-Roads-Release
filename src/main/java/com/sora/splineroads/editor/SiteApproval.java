@@ -20,7 +20,7 @@ final class SiteApproval {
     private Map<BlockPos,TerrainEdits.State> pavement;
 
     private static BlockState stable(BlockState s) {
-        if(s.isAir() || s.is(Blocks.GRASS) || s.is(Blocks.TALL_GRASS) || s.is(Blocks.FERN)
+        if(s.isAir() || s.is(Blocks.SHORT_GRASS) || s.is(Blocks.TALL_GRASS) || s.is(Blocks.FERN)
            || s.is(Blocks.LARGE_FERN) || s.is(Blocks.SNOW)) return null;
         if(s.is(Blocks.GRASS_BLOCK) || s.is(Blocks.DIRT)) return Blocks.DIRT.defaultBlockState();
         if((s.getBlock() instanceof LeavesBlock || s.is(BlockTags.LEAVES)) && s.hasProperty(LeavesBlock.PERSISTENT)

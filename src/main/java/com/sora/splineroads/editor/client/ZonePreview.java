@@ -761,7 +761,7 @@ final class ZonePreview {
    }
 
    private static void vertex(VertexConsumer out, Matrix4f mat, double x, double y, double z, int color) {
-      out.vertex(mat, (float)x, (float)y, (float)z).color(color).endVertex();
+      out.addVertex(mat, (float)x, (float)y, (float)z).setColor(color);
    }
 
    private record Face(double x, double y, double z, double endX, double endY, double endZ, int color, int member) {

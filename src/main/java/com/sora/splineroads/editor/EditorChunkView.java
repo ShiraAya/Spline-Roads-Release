@@ -106,7 +106,7 @@ final class EditorChunkView {
     private void release(ServerPlayer p,long key,Set<Long> normal){
         held.remove(key);loading.remove(key);lightDirty.remove(key);terrainDirty.remove(key);unwatchLight(key);
         level.getChunkSource().removeRegionTicket(TICKET,new ChunkPos(key),0,p.getUUID());
-        if(!normal.contains(key)){var pos=new ChunkPos(key);p.connection.send(new ClientboundForgetLevelChunkPacket(pos.x,pos.z));}
+        if(!normal.contains(key)){var pos=new ChunkPos(key);p.connection.send(new ClientboundForgetLevelChunkPacket(pos));}
         EditorServer.cameraRemoved(p,key,normal,held);
     }
     static void close(ServerPlayer p,Set<Long> normal){

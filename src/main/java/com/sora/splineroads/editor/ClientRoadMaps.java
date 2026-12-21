@@ -22,16 +22,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtUtils;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.event.TickEvent.ClientTickEvent;
-import net.minecraftforge.event.TickEvent.Phase;
-import net.minecraftforge.event.TickEvent.RenderTickEvent;
-import net.minecraftforge.event.level.LevelEvent.Unload;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.ModList;
-import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
 
-@EventBusSubscriber(modid = "splineroads", value = Dist.CLIENT)
 public final class ClientRoadMaps {
    private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> {
       Thread t = new Thread(r, "SR cartography cache");
@@ -44,8 +35,8 @@ public final class ClientRoadMaps {
    private static ClientRoadMaps.Session session;
 
    private static boolean xaero() {
-      ModList mods = ModList.get();
-      return mods.isLoaded("xaeroworldmap") || mods.isLoaded("xaerominimap");
+      var mods = net.fabricmc.loader.api.FabricLoader.getInstance();
+      return mods.isModLoaded("xaeroworldmap") || mods.isModLoaded("xaerominimap");
    }
 
    static void distantView(int chunks) {
@@ -78,9 +69,8 @@ public final class ClientRoadMaps {
       }
    }
 
-   @SubscribeEvent
-   public static void frame(RenderTickEvent event) {
-      if (event.phase == Phase.START) {
+   public static void frame() {
+      {
          if (DhVersion.selected() == DhVersion.CURRENT) {
             Dh34RoadPass.beginFrame();
          } else if (DhVersion.selected() == DhVersion.LEGACY) {
@@ -89,9 +79,8 @@ public final class ClientRoadMaps {
       }
    }
 
-   @SubscribeEvent
-   public static void tick(ClientTickEvent event) {
-      if (event.phase == Phase.END) {
+   public static void tick() {
+      {
          Minecraft mc = Minecraft.getInstance();
          if (mc.level != level) {
             reset();
@@ -114,9 +103,8 @@ public final class ClientRoadMaps {
       }
    }
 
-   @SubscribeEvent
-   public static void unload(Unload e) {
-      if (e.getLevel() instanceof ClientLevel departing) {
+   public static void unload(ClientLevel departing) {
+      {
          Minecraft.getInstance().execute(() -> {
             if (level == departing) {
                reset();

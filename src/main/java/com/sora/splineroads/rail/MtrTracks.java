@@ -8,7 +8,7 @@ import org.mtr.core.simulation.Simulator;
 
 final class MtrTracks {
     private record Span(Position start,Position end,Rail rail){}
-    static boolean node(Object block){return block instanceof org.mtr.mod.block.BlockNode n && n.transportMode==TransportMode.TRAIN;}
+    static boolean node(Object block){return block instanceof org.mtr.block.BlockNode n && n.transportMode==TransportMode.TRAIN;}
     private static Position position(BlockPos p){return new Position(p.getX(),p.getY(),p.getZ());}
     private static boolean usable(Rail r){return r!=null && r.getTransportMode()==TransportMode.TRAIN && r.isValid() && !r.canConnectRemotely();}
     private static Map<Position,Rail> neighbors(Simulator sim,Position p){
@@ -68,7 +68,7 @@ final class MtrTracks {
             boolean reverse=span.start().compareTo(span.end())>0;
             for(int i=points.isEmpty()?0:1;i<=steps;i++){
                 var v=math.getPosition(length*i/steps,reverse);
-                points.add(new Point3(v.x,v.y,v.z));
+                points.add(new Point3(v.x(),v.y(),v.z()));
             }
         }
         return new RoadGraph.RailPath(ids,points);

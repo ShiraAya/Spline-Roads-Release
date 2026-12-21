@@ -106,29 +106,14 @@ import net.minecraft.world.level.levelgen.Heightmap.Types;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.RegisterClientReloadListenersEvent;
-import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
-import net.minecraftforge.client.event.RegisterShadersEvent;
-import net.minecraftforge.client.event.RenderLevelStageEvent;
-import net.minecraftforge.client.event.RenderLevelStageEvent.Stage;
-import net.minecraftforge.client.event.ViewportEvent.ComputeCameraAngles;
-import net.minecraftforge.client.event.ViewportEvent.RenderFog;
-import net.minecraftforge.event.TickEvent.ClientTickEvent;
-import net.minecraftforge.event.TickEvent.Phase;
-import net.minecraftforge.eventbus.api.EventPriority;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
-import net.minecraftforge.fml.common.Mod.EventBusSubscriber.Bus;
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 
-@EventBusSubscriber(modid = "splineroads", value = Dist.CLIENT)
 public final class CityEditor {
    static final KeyMapping OPEN = new KeyMapping("key.splineroads.editor", 80, "key.categories.splineroads");
-   private static final ResourceLocation ASPHALT = new ResourceLocation("splineroads", "textures/road/asphalt.png");
-   static final ResourceLocation WHITE = new ResourceLocation("splineroads", "textures/road/white.png");
+   private static final ResourceLocation ASPHALT = ResourceLocation.fromNamespaceAndPath("splineroads", "textures/road/asphalt.png");
+   static final ResourceLocation WHITE = ResourceLocation.fromNamespaceAndPath("splineroads", "textures/road/white.png");
    private static final ThreadLocal<Map<CityEditor.MaterialKey, CityEditor.Appearance>> backgroundAppearances = new ThreadLocal<>();
    private static final List<?> NO_PREVIEW_BOUNDARY = List.of();
    private static Map<Long, CityEditor.Region> regions = Map.of();
@@ -722,9 +707,8 @@ public final class CityEditor {
       return best;
    }
 
-   @SubscribeEvent
-   public static void tick(ClientTickEvent e) {
-      if (e.phase == Phase.END) {
+   public static void tick() {
+      {
          Minecraft mc = Minecraft.getInstance();
          EditorTerrainView.releaseIfClosed(mc);
          updateLevel();
@@ -733,7 +717,7 @@ public final class CityEditor {
             ContinuousCollision.prepareVehicles(mc.level);
          }
 
-         while (OPEN.consumeClick()) {
+         while (FabricClient.consumeEditorClick()) {
             if (mc.screen == null && mc.player != null && mc.player.mayBuild() && !mc.player.isSpectator()) {
                if (mc.player.isCreative()) {
                   mc.setScreen(new EditorScreen(mc));
@@ -745,24 +729,21 @@ public final class CityEditor {
       }
    }
 
-   @SubscribeEvent(priority = EventPriority.LOWEST)
-   public static void cameraPose(ComputeCameraAngles event) {
+   public static void cameraPose(Camera event) {
       if (Minecraft.getInstance().screen instanceof EditorScreen editor) {
          editor.opticalPose(event);
       }
    }
 
-   @SubscribeEvent
-   public static void editorFog(RenderFog event) {
+   public static void editorFog(Camera camera,FogMode mode) {
       Minecraft mc = Minecraft.getInstance();
       if (mc.screen instanceof EditorScreen editor
-         && event.getMode() == FogMode.FOG_TERRAIN
-         && event.getType() == FogType.NONE
-         && !(event.getFarPlaneDistance() < mc.gameRenderer.getRenderDistance() * 0.9F)) {
+         && mode == FogMode.FOG_TERRAIN
+         && camera.getFluidInCamera() == FogType.NONE
+         && !(RenderSystem.getShaderFogEnd() < mc.gameRenderer.getRenderDistance() * 0.9F)) {
          float distance = editor.viewingDistance();
-         Camera camera = event.getCamera();
          ClientLevel level = mc.level;
-         if (level != null && camera.getPosition().y - level.getMinBuildHeight() > event.getNearPlaneDistance() / 1.1F) {
+         if (level != null && camera.getPosition().y - level.getMinBuildHeight() > RenderSystem.getShaderFogStart() / 1.1F) {
             BlockPos pos = camera.getBlockPosition();
             LevelChunk chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
             if (chunk != null) {
@@ -773,27 +754,20 @@ public final class CityEditor {
             }
          }
 
-         float shift = distance * 1.1F - event.getNearPlaneDistance();
+         float shift = distance * 1.1F - RenderSystem.getShaderFogStart();
          if (!(shift <= 0.0F)) {
-            event.setNearPlaneDistance(event.getNearPlaneDistance() + shift);
-            event.setFarPlaneDistance(event.getFarPlaneDistance() + shift);
-            event.setCanceled(true);
+            RenderSystem.setShaderFogStart(RenderSystem.getShaderFogStart() + shift);
+            RenderSystem.setShaderFogEnd(RenderSystem.getShaderFogEnd() + shift);
          }
       }
    }
 
-   @SubscribeEvent
-   public static void draw(RenderLevelStageEvent e) {
+   public static void draw(net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext e, boolean translucent) {
       Minecraft mc = Minecraft.getInstance();
-      Stage stage = e.getStage();
-      if (stage == Stage.AFTER_SKY) {
-         EditorTerrainView.beforeTerrain(mc, e.getCamera());
-      }
-
-      if (stage == Stage.AFTER_BLOCK_ENTITIES || stage == Stage.AFTER_TRANSLUCENT_BLOCKS) {
+      {
          boolean shaderPack = RoadMesh.shaderPackActive();
          RoadMesh.terrainPavement = shaderPack;
-         if (stage == (mc.screen instanceof EditorScreen && !shaderPack ? Stage.AFTER_TRANSLUCENT_BLOCKS : Stage.AFTER_BLOCK_ENTITIES)) {
+         if (translucent == (mc.screen instanceof EditorScreen && !shaderPack)) {
             long drawStarted = System.nanoTime();
             drawSubmitNanos = 0L;
             drawPrepareNanos = 0L;
@@ -807,9 +781,9 @@ public final class CityEditor {
             }
 
             if (mc.level != null) {
-               PoseStack stack = e.getPoseStack();
-               Vec3 camera = e.getCamera().getPosition();
-               Matrix4f view = new Matrix4f(stack.last().pose());
+               PoseStack stack = e.matrixStack();
+               Vec3 camera = e.camera().getPosition();
+               Matrix4f view = new Matrix4f(e.positionMatrix());
                stack.pushPose();
                stack.translate(-camera.x, -camera.y, -camera.z);
                Matrix4f matrix = stack.last().pose();
@@ -826,11 +800,11 @@ public final class CityEditor {
                   worldBuildFrame++;
                   Predicate<UUID> changed = batchStatic ? null : editing::individualRoad;
                   if (batchStatic) {
-                     queueWorldRegions(mc.level, epoch, pixelScale, e.getFrustum(), view, camera, draws);
+                     queueWorldRegions(mc.level, epoch, pixelScale, e.frustum(), view, camera, draws);
                   } else {
                      for (CityEditor.Region region : regions.values()) {
                         region.batched = region.canBatch(changed);
-                        if (region.batched && e.getFrustum().isVisible(region.bounds)) {
+                        if (region.batched && e.frustum().isVisible(region.bounds)) {
                            region.queue(
                               mc.level, epoch, region.bounds.distanceToSqr(camera) * pixelScale <= region.resolution * region.resolution, view, camera, draws
                            );
@@ -854,7 +828,7 @@ public final class CityEditor {
                                  || !editing.lanePreviewRoads.containsKey(id) && !editing.replacedByInterchange(id) && !editing.replacedByRoadPreview(id)
                            )
                            && (editing == null || !editing.hideLayer(id))
-                           && e.getFrustum().isVisible(s.bounds)) {
+                           && e.frustum().isVisible(s.bounds)) {
                            boolean selected = editing != null && editing.selected(id);
                            boolean showPaint = s.bounds.distanceToSqr(camera) * pixelScale <= s.paintResolution * s.paintResolution;
                            if (s != original || s.mesh == null || s.checkedEpoch != epoch || s.checkedPaint != showPaint || s.checkedSelected != selected) {
@@ -908,7 +882,7 @@ public final class CityEditor {
 
                            if (s == original) {
                               for (SignalMesh.Installed head : s.signalMeshes) {
-                                 head.queue(e.getFrustum(), view, camera, mc.level.getGameTime(), draws);
+                                 head.queue(e.frustum(), view, camera, mc.level.getGameTime(), draws);
                               }
                            } else {
                               for (TrafficSignals.Head head : s.signals) {
@@ -916,13 +890,13 @@ public final class CityEditor {
                               }
                            }
                         }
-                     } else if ((!original.signs.isEmpty() || !original.signals.isEmpty()) && e.getFrustum().isVisible(original.bounds)) {
+                     } else if ((!original.signs.isEmpty() || !original.signals.isEmpty()) && e.frustum().isVisible(original.bounds)) {
                         for (Gantries.Inscription sign : original.signs) {
                            drewDynamic |= drawSign(view, buffers, sign, camera);
                         }
 
                         for (SignalMesh.Installed head : original.signalMeshes) {
-                           head.queue(e.getFrustum(), view, camera, mc.level.getGameTime(), draws);
+                           head.queue(e.frustum(), view, camera, mc.level.getGameTime(), draws);
                         }
                      }
                   }
@@ -931,7 +905,7 @@ public final class CityEditor {
                   drewDynamic |= hubVisibility.visit(
                         hubMeshes.values(),
                         cached -> cached.bounds,
-                        e.getFrustum()::isVisible,
+                        e.frustum()::isVisible,
                         cached -> {
                            RoadJunctions.Hub hubx = cached.hub;
                            if (editing == null
@@ -991,7 +965,7 @@ public final class CityEditor {
                      for (CityEditor.Surface piece : editing.interchangePreview) {
                         int slot = index++;
                         boolean relightSlot = PavementLighting.relightSlot(slot, cursor, previewCount);
-                        if (e.getFrustum().isVisible(shifted ? piece.bounds.move(shift) : piece.bounds)) {
+                        if (e.frustum().isVisible(shifted ? piece.bounds.move(shift) : piece.bounds)) {
                            if (piece.mesh != null
                               && relightSlot
                               && piece.previewLighting != null
@@ -1078,12 +1052,12 @@ public final class CityEditor {
 
                   RenderSystem.enablePolygonOffset();
                   RenderSystem.polygonOffset(-1.0F, -8.0F);
-                  StreetDecorRender.queue(mc.level, e.getFrustum(), view, camera, draws);
+                  StreetDecorRender.queue(mc.level, e.frustum(), view, camera, draws);
                   drawPrepareNanos = System.nanoTime() - drawStarted;
                   long submitStarted = System.nanoTime();
 
                   try {
-                     RoadMesh.draw(draws, e.getProjectionMatrix(), view);
+                     RoadMesh.draw(draws, e.projectionMatrix(), view);
                   } finally {
                      drawSubmitNanos = System.nanoTime() - submitStarted;
                      RenderSystem.polygonOffset(0.0F, 0.0F);
@@ -1094,7 +1068,7 @@ public final class CityEditor {
                SurfaceBlockTool tool = editing != null && editing.blockMode()
                   ? editing.blockTool
                   : (mc.screen instanceof SurfaceBlockScreen panel ? panel.tool : null);
-               drewDynamic |= StreetDecorRender.drawBlocks(mc.level, e.getFrustum(), stack, buffers, tool);
+               drewDynamic |= StreetDecorRender.drawBlocks(mc.level, e.frustum(), stack, buffers, tool);
                if (editing != null) {
                   GantryPanel.Preview gantry = editing.gantryPreview();
                   if (gantry != null) {
@@ -1126,14 +1100,14 @@ public final class CityEditor {
                      }
                   } else {
                      for (CityEditor.Surface surface : editing.lanePreviewRoads.values()) {
-                        if (e.getFrustum().isVisible(surface.bounds)) {
+                        if (e.frustum().isVisible(surface.bounds)) {
                            previewSurface(overlay, matrix, surface, editing.lanePreviewIndex);
                         }
                      }
                   }
 
                   for (CityEditor.Surface surfacex : editing.extraRailPreviews) {
-                     if (e.getFrustum().isVisible(surfacex.bounds)) {
+                     if (e.frustum().isVisible(surfacex.bounds)) {
                         previewRibbon(overlay, matrix, surfacex.ribbon(), surfacex.segment().edge().profile());
                      }
                   }
@@ -1154,7 +1128,7 @@ public final class CityEditor {
                   } else {
                      try (RoadMesh.Batches previews = RoadMesh.Batches.open()) {
                         for (CityEditor.Surface s : screen.lanePreviewRoads.values()) {
-                           if (e.getFrustum().isVisible(s.bounds)) {
+                           if (e.frustum().isVisible(s.bounds)) {
                               UUID id = s.segment().edge().id();
                               RoadRibbon path = screen.lanePreviewIndex.ribbon(id);
                               JunctionSurface mouth = s.mouth(
@@ -1223,7 +1197,7 @@ public final class CityEditor {
                            }
                         }
 
-                        RoadMesh.draw(previews, e.getProjectionMatrix(), view);
+                        RoadMesh.draw(previews, e.projectionMatrix(), view);
                      }
                   }
 
@@ -1320,12 +1294,12 @@ public final class CityEditor {
 
                MetroPreview metroMesh = editing != null && editing.metro() ? editing.metroScene.view() : null;
                if (metroMesh != null) {
-                  metroMesh.draw(buffers.getBuffer(CityEditor.LayerOverlay.TYPE), matrix, e.getFrustum());
+                  metroMesh.draw(buffers.getBuffer(CityEditor.LayerOverlay.TYPE), matrix, e.frustum());
                   buffers.endBatch(CityEditor.LayerOverlay.TYPE);
                }
 
                if (editing != null && editing.zoning() && editing.zonePanel.model() != null) {
-                  editing.zonePanel.model().draw(buffers.getBuffer(CityEditor.LayerOverlay.TYPE), matrix, e.getFrustum());
+                  editing.zonePanel.model().draw(buffers.getBuffer(CityEditor.LayerOverlay.TYPE), matrix, e.frustum());
                   buffers.endBatch(CityEditor.LayerOverlay.TYPE);
                }
 
@@ -1341,7 +1315,7 @@ public final class CityEditor {
                      UUID id = sx.segment().edge().id();
                      if (!editing.replacedByRoadPreview(id)) {
                         boolean removing = editing.removalPreview.contains(id);
-                        if ((removing || editing.xray && editing.eligible(id)) && e.getFrustum().isVisible(sx.bounds)) {
+                        if ((removing || editing.xray && editing.eligible(id)) && e.frustum().isVisible(sx.bounds)) {
                            RoadRibbon ribbon = ContinuousCollision.ribbon(mc.level, id);
                            if (ribbon == null) {
                               ribbon = sx.ribbon();
@@ -1364,14 +1338,14 @@ public final class CityEditor {
                                     ribbon.band(b, (left + right) / 2.0).at(right),
                                     ribbon.band(a, (left + right) / 2.0).at(right)
                                  )) {
-                                    overlay.vertex(matrix, (float)p.x(), (float)(p.y() + band.height()), (float)p.z())
-                                       .color(
+                                    overlay.addVertex(matrix, (float)p.x(), (float)(p.y() + band.height()), (float)p.z())
+                                       .setColor(
                                           removing ? 236 : (selectedx ? 45 : 110),
                                           removing ? 76 : (selectedx ? 224 : 157),
                                           removing ? 73 : (selectedx ? 236 : 182),
                                           removing ? 165 : (selectedx ? 155 : 65)
                                        )
-                                       .endVertex();
+                                       ;
                                  }
                               }
 
@@ -1402,8 +1376,8 @@ public final class CityEditor {
 
    private static BufferSource previewBuffers() {
       if (previewBatches == null) {
-         LinkedHashMap<RenderType, BufferBuilder> fixed = new LinkedHashMap<>();
-         Consumer<RenderType> add = t -> fixed.computeIfAbsent(t, k -> new BufferBuilder(4096));
+         var fixed = new it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap<RenderType,com.mojang.blaze3d.vertex.ByteBufferBuilder>();
+         Consumer<RenderType> add = t -> fixed.computeIfAbsent(t, k -> new com.mojang.blaze3d.vertex.ByteBufferBuilder(4096));
          add.accept(PavementMaterial.vanilla);
 
          for (ResourceLocation texture : MATERIALS.values()) {
@@ -1413,7 +1387,7 @@ public final class CityEditor {
          add.accept(RoadMesh.cutout(WHITE));
          add.accept(RoadMesh.paintMaterial());
          previewTypes = List.copyOf(fixed.keySet());
-         previewBatches = MultiBufferSource.immediateWithBuffers(fixed, new BufferBuilder(4096));
+         previewBatches = MultiBufferSource.immediateWithBuffers(fixed, new com.mojang.blaze3d.vertex.ByteBufferBuilder(4096));
       }
 
       return previewBatches;
@@ -1505,7 +1479,7 @@ public final class CityEditor {
    }
 
    private static void previewVertex(VertexConsumer overlay, Matrix4f matrix, Point3 p, double lift) {
-      overlay.vertex(matrix, (float)p.x(), (float)(p.y() + lift), (float)p.z()).color(42, 172, 255, 150).endVertex();
+      overlay.addVertex(matrix, (float)p.x(), (float)(p.y() + lift), (float)p.z()).setColor(42, 172, 255, 150);
    }
 
    static void release(CityEditor.Surface s) {
@@ -1818,12 +1792,12 @@ public final class CityEditor {
             Point3 p = origin.add(local);
             int light = PavementLighting.sample(p.x(), p.y() + lift, p.z());
             RoadMesh.litVertex(v, m, p, lift, lift, 15)
-               .color(color >> 16 & 0xFF, color >> 8 & 0xFF, color & 0xFF, 255)
-               .uv((float)(alongX ? p.x() : p.z()), (float)(-p.y()))
-               .overlayCoords(OverlayTexture.NO_OVERLAY)
-               .uv2(light)
-               .normal(viewNormal.x, viewNormal.y, viewNormal.z)
-               .endVertex();
+               .setColor(color >> 16 & 0xFF, color >> 8 & 0xFF, color & 0xFF, 255)
+               .setUv((float)(alongX ? p.x() : p.z()), (float)(-p.y()))
+               .setOverlay(OverlayTexture.NO_OVERLAY)
+               .setLight(light)
+               .setNormal(viewNormal.x, viewNormal.y, viewNormal.z)
+               ;
          }
 
          return true;
@@ -1989,7 +1963,7 @@ public final class CityEditor {
    private static void ghostSign(VertexConsumer v, Matrix4f m, JunctionFurniture.Sign sign) {
       for (Gantries.Face f : sign.faces()) {
          for (Point3 point : List.of(f.a(), f.b(), f.c(), f.c())) {
-            v.vertex(m, (float)point.x(), (float)point.y(), (float)point.z()).color(128, 211, 255, 72).endVertex();
+            v.addVertex(m, (float)point.x(), (float)point.y(), (float)point.z()).setColor(128, 211, 255, 72);
          }
       }
 
@@ -2016,7 +1990,7 @@ public final class CityEditor {
 
    private static void ghostFace(VertexConsumer v, Matrix4f m, List<Point3> points) {
       for (Point3 p : points) {
-         v.vertex(m, (float)p.x(), (float)p.y(), (float)p.z()).color(128, 211, 255, 95).endVertex();
+         v.addVertex(m, (float)p.x(), (float)p.y(), (float)p.z()).setColor(128, 211, 255, 95);
       }
    }
 
@@ -2038,10 +2012,10 @@ public final class CityEditor {
             for (Point3 p : List.of(f.a(), f.b(), f.c(), f.c())) {
                int light = PavementLighting.sample(p.x(), p.y(), p.z());
                RoadMesh.litVertex(ink, matrix, p, 0.0, 0.0, 15)
-                  .color(color >> 16 & 0xFF, color >> 8 & 0xFF, color & 0xFF, 255)
-                  .uv(0.5F, 0.5F)
-                  .uv2(light)
-                  .endVertex();
+                  .setColor(color >> 16 & 0xFF, color >> 8 & 0xFF, color & 0xFF, 255)
+                  .setUv(0.5F, 0.5F)
+                  .setLight(light)
+                  ;
             }
 
             panel = buffers.getBuffer(RoadMesh.signBody);
@@ -2259,7 +2233,7 @@ public final class CityEditor {
    private static void signFace(VertexConsumer v, Matrix4f matrix, Point3 a, Point3 b, Point3 c, Point3 d, int color) {
       for (Point3 p : List.of(a, b, c, d)) {
          int light = PavementLighting.sample(p.x(), p.y(), p.z());
-         RoadMesh.litVertex(v, matrix, p, 0.0, 0.0, 15).color(color >> 16 & 0xFF, color >> 8 & 0xFF, color & 0xFF, 255).uv(0.5F, 0.5F).uv2(light).endVertex();
+         RoadMesh.litVertex(v, matrix, p, 0.0, 0.0, 15).setColor(color >> 16 & 0xFF, color >> 8 & 0xFF, color & 0xFF, 255).setUv(0.5F, 0.5F).setLight(light);
       }
    }
 
@@ -2288,12 +2262,12 @@ public final class CityEditor {
    ) {
       int light = luminous ? 15728880 : PavementLighting.sample(point.x(), point.y(), point.z());
       (luminous ? RoadMesh.vertex(v, matrix, point, 0.0) : RoadMesh.litVertex(v, matrix, point, 0.0, 0.0, 15))
-         .color(color >> 16 & 0xFF, color >> 8 & 0xFF, color & 0xFF, 255)
-         .uv(u, textureV)
-         .overlayCoords(OverlayTexture.NO_OVERLAY)
-         .uv2(light)
-         .normal(normalX, normalY, normalZ)
-         .endVertex();
+         .setColor(color >> 16 & 0xFF, color >> 8 & 0xFF, color & 0xFF, 255)
+         .setUv(u, textureV)
+         .setOverlay(OverlayTexture.NO_OVERLAY)
+         .setLight(light)
+         .setNormal(normalX, normalY, normalZ)
+         ;
    }
 
    private static void liningFace(VertexConsumer v, Matrix4f matrix, RoadFixtures.Part part, List<Point3> base, List<Point3> top, int... vertices) {
@@ -2457,7 +2431,7 @@ public final class CityEditor {
                int color = quad != null && quad.isTinted()
                   ? mc.getBlockColors().getColor(state, mc.level, BlockPos.containing(where.x(), where.y(), where.z()), quad.getTintIndex())
                   : 16777215;
-               return new CityEditor.Appearance(new ResourceLocation(id.getNamespace(), "textures/" + id.getPath() + ".png"), color, sprite);
+               return new CityEditor.Appearance(ResourceLocation.fromNamespaceAndPath(id.getNamespace(), "textures/" + id.getPath() + ".png"), color, sprite);
             } else {
                return new CityEditor.Appearance(ASPHALT, 16777215);
             }
@@ -2499,12 +2473,12 @@ public final class CityEditor {
                      false,
                      uv,
                      (consumer, matrix, point, color, luminous, u, t, x, y, z) -> RoadMesh.litVertex(consumer, matrix, point, at)
-                        .color(color >> 16 & 0xFF, color >> 8 & 0xFF, color & 0xFF, 255)
-                        .uv(u, t)
-                        .overlayCoords(OverlayTexture.NO_OVERLAY)
-                        .uv2(light)
-                        .normal(x, y, z)
-                        .endVertex()
+                        .setColor(color >> 16 & 0xFF, color >> 8 & 0xFF, color & 0xFF, 255)
+                        .setUv(u, t)
+                        .setOverlay(OverlayTexture.NO_OVERLAY)
+                        .setLight(light)
+                        .setNormal(x, y, z)
+
                   );
                } else {
                   fixtureFace(v, m, a, b, c, c, appearance.color(), false, uv);
@@ -2633,12 +2607,12 @@ public final class CityEditor {
       }
 
       RoadMesh.litVertex(v, m, p, lift, lift + 0.025, covered ? 12 : 15)
-         .color(color >> 16 & 0xFF, color >> 8 & 0xFF, color & 0xFF, 255)
-         .uv((float)u, (float)t)
-         .overlayCoords(OverlayTexture.NO_OVERLAY)
-         .uv2(light)
-         .normal(m.m10(), m.m11(), m.m12())
-         .endVertex();
+         .setColor(color >> 16 & 0xFF, color >> 8 & 0xFF, color & 0xFF, 255)
+         .setUv((float)u, (float)t)
+         .setOverlay(OverlayTexture.NO_OVERLAY)
+         .setLight(light)
+         .setNormal(m.m10(), m.m11(), m.m12())
+         ;
    }
 
    private CityEditor() {
@@ -2725,24 +2699,6 @@ public final class CityEditor {
          }
 
          this.materials = null;
-      }
-   }
-
-   @EventBusSubscriber(modid = "splineroads", value = Dist.CLIENT, bus = Bus.MOD)
-   public static final class Keys {
-      @SubscribeEvent
-      public static void shaders(RegisterShadersEvent event) throws IOException {
-         PavementMaterial.registerShader(event);
-      }
-
-      @SubscribeEvent
-      public static void reload(RegisterClientReloadListenersEvent e) {
-         e.registerReloadListener((ResourceManagerReloadListener)resources -> Minecraft.getInstance().execute(CityEditor::clearMeshes));
-      }
-
-      @SubscribeEvent
-      public static void keys(RegisterKeyMappingsEvent e) {
-         e.register(CityEditor.OPEN);
       }
    }
 
@@ -3193,7 +3149,7 @@ public final class CityEditor {
    }
 
    private static final class RenderMaterials {
-      static final RenderType STONE_WALL = RenderType.entitySolid(new ResourceLocation("minecraft", "textures/block/smooth_stone.png"));
+      static final RenderType STONE_WALL = RenderType.entitySolid(ResourceLocation.fromNamespaceAndPath("minecraft", "textures/block/smooth_stone.png"));
 
       static void initialize() {
       }

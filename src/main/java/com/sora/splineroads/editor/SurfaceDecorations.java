@@ -107,7 +107,7 @@ public final class SurfaceDecorations {
                 throw new IllegalArgumentException("承托面已变化或装饰嵌入表面");
             after=StreetDecor.block(t.getUUID("Id"),p.getUUID(),foot,t.getInt("Rotation"),snapshot.material(),!p.isCreative(),contact.y(),t.getBoolean("Manual"),t.getString("Support"),snapshot);
         }else throw new IllegalArgumentException("未知的贴面装饰操作");
-        boolean missing=before!=null&&(!registered(before.material)||before.paid&&before.snapshot!=null&&before.snapshot.paidItem().isEmpty());
+        boolean missing=before!=null&&(!registered(before.material)||before.paid&&before.snapshot!=null&&before.snapshot.paidItem(p.registryAccess()).isEmpty());
         var edit=new Edit(before,after,missing);apply(p,edit,true);
         var empty=TerrainEdits.Ownership.EMPTY;
         graph.history.record(p.getUUID(),new EditHistory.Change(UUID.randomUUID(),List.of(),List.of(),empty,empty,empty,Set.of(),edit));graph.setDirty();
@@ -121,7 +121,7 @@ public final class SurfaceDecorations {
     private static void checkReach(ServerPlayer p,Point3 at){
         if(p.isCreative())return;
         var target=new Vec3(at.x(),at.y(),at.z());var eye=p.getEyePosition();double d=eye.distanceTo(target);
-        if(d>p.getBlockReach()+.01)throw new IllegalArgumentException("装饰超出交互距离");
+        if(d>p.blockInteractionRange()+.01)throw new IllegalArgumentException("装饰超出交互距离");
         if(d>.001){
             var hit=FacilitySurface.pointing(p.level(),eye,target.subtract(eye).normalize(),d,p);
             if(hit!=null&&eye.distanceTo(hit)<d-.03)throw new IllegalArgumentException("装饰被其他表面遮挡");
@@ -133,7 +133,7 @@ public final class SurfaceDecorations {
         if(!item.owner.equals(p.getUUID())&&!(p.isCreative()&&EditorServer.administrator(p)))throw new IllegalArgumentException("只能编辑自己的装饰");
         StreetDecorStore.checkArea(p,item);
         checkReach(p,new Point3(item.foot.x(),item.foot.y()+.5,item.foot.z()));
-        var unit=item.snapshot==null?new ItemStack(block(item.material)):item.snapshot.paidItem();
+        var unit=item.snapshot==null?new ItemStack(block(item.material)):item.snapshot.paidItem(p.registryAccess());
         boolean exchange=item.paid&&!edit.noRefund();
         if(exchange&&(unit.isEmpty()||!registered(item.material)))
             throw new IllegalArgumentException("此历史操作需要原材料，请装回提供该方块的模组");
@@ -151,8 +151,8 @@ public final class SurfaceDecorations {
             }
             item.validatePlacement(shape->validateSpace(p,shape));
             if(exchange){
-                ItemStack payment=first?p.getMainHandItem():p.getInventory().items.stream().filter(s->ItemStack.isSameItemSameTags(s,unit)).findFirst().orElse(ItemStack.EMPTY);
-                if(payment.isEmpty()||!ItemStack.isSameItemSameTags(payment,unit))throw new IllegalArgumentException("需要 1 个原材料才能恢复装饰");
+                ItemStack payment=first?p.getMainHandItem():p.getInventory().items.stream().filter(s->ItemStack.isSameItemSameComponents(s,unit)).findFirst().orElse(ItemStack.EMPTY);
+                if(payment.isEmpty()||!ItemStack.isSameItemSameComponents(payment,unit))throw new IllegalArgumentException("需要 1 个原材料才能恢复装饰");
                 payment.shrink(1);p.getInventory().setChanged();
             }
         }

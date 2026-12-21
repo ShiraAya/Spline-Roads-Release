@@ -178,7 +178,7 @@ final class GroundMarkingBuffer extends VertexBuffer {
                   }
 
                   this.section.set((span.minX + span.maxX) * 0.5, (span.minY + span.maxY) * 0.5, (span.minZ + span.maxZ) * 0.5);
-                  if (!renderer.isChunkCompiled(this.section)) {
+                  if (!renderer.isSectionCompiled(this.section)) {
                      continue;
                   }
                }

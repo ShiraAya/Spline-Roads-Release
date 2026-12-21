@@ -26,7 +26,7 @@ record MetroPage(UUID id,MetroPlan plan,List<Delta> volume,Set<BlockPos> footpri
         return new MetroPage(id,plan,List.copyOf(volume),Collections.unmodifiableSet(footprint),List.copyOf(beds));
     }
     static Ready read(Path file,boolean undo){
-        try{return decode(NbtIo.readCompressed(file.toFile())).prepare(null,undo);}
+        try{return decode(NbtIo.readCompressed(file,net.minecraft.nbt.NbtAccounter.unlimitedHeap())).prepare(null,undo);}
         catch(IOException ex){throw new UncheckedIOException("无法读取地铁历史",ex);}
     }
     // Only for a new, still unpublished project. Persist the actual block

@@ -52,7 +52,7 @@ public final class ParkingFloor extends Block {
     }
     public static final EnumProperty<Finish> FINISH=EnumProperty.create("finish",Finish.class);
     public static final EnumProperty<Mark> MARK=EnumProperty.create("mark",Mark.class);
-    ParkingFloor(){super(Properties.copy(Blocks.STONE).strength(1.8f,6f).noLootTable());}
+    ParkingFloor(){super(Properties.ofFullCopy(Blocks.STONE).strength(1.8f,6f).noLootTable());}
     @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block,BlockState> builder){
         builder.add(FINISH,MARK);
     }

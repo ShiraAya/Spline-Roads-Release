@@ -1,29 +1,26 @@
-# Spline Roads 3.1.0
+# Spline Roads 3.1.0 · Minecraft 1.21.1 Fabric Beta
 
-Spline Roads 是面向 Minecraft Java 版 1.20.1 的道路网络与城市规划编辑器。按默认键 `P` 打开编辑器。道路、划区、建筑和地铁工具都在同一个 Forge 模组中。
+道路网络与城市规划编辑器。创造模式下按默认键 `P` 打开编辑器，生存模式下同一快捷键打开贴面装饰工具。
 
 ## 安装
 
-1. 使用 Java 17 和 Minecraft 1.20.1 对应的 Forge 47.4.20 或更新的 47.x 版本。
-2. 先备份世界和实例根目录中的 `sr_buildings`，再将旧版 SR 替换为 `splineroads-3.1.0.jar`。同一实例只留一个 SR 文件。联机时请让服务端和客户端使用同一版本。
-3. 若要生成原生站台轨道，可安装对应的 Minecraft Transit Railway。未安装时，高铁站用原木标出轨道节点。Distant Horizons 是可选的远景集成。两者均需另行获取。
+1. 为 Minecraft Java 1.21.1 建立独立实例，使用 Java 21、Fabric Loader 0.16.14 或更新版本，安装对应游戏版本的 Fabric API 0.116.1 或更新版本。
+2. 将 `splineroads-3.1.0-1.21.1-fabric-beta.jar` 放入 `mods`。客户端和服务端应使用相同的 SR 版本。请勿同时安装其他 MC 版本或加载器的 SR。
+3. 这是 Beta 移植版。请先备份存档及实例目录内的 `sr_buildings` 和 `sr_facilities`，建议使用新世界。尚未验证旧存档、跨加载器或跨 Minecraft 版本的迁移。
 
-## 从源码构建
+## 可选集成
 
-在项目根目录使用 JDK 17。首次构建需要联网下载 Gradle、Forge 及编译依赖。
+地铁模拟器与原生轨道生成适配 Minecraft Transit Railway Fabric 4.1.0-beta.2。没有 MTR 时，高铁站可以用原木标出轨道节点。Distant Horizons 为可选的客户端远景集成。第三方模组均需另行安装，版本应与游戏对应。请优先使用原版渲染器测试道路和停车场。Forge 专用的车辆和光影补丁未包含在此版本中。
 
-| 系统 | 构建命令 |
-| --- | --- |
-| Linux、macOS | `./gradlew clean build` |
-| Windows | `gradlew.bat clean build` |
+## 构建
 
-Gradle Wrapper 固定为 8.8，ForgeGradle 为 6.0.54，使用 Minecraft 1.20.1 官方映射和 Forge 47.4.20。Distant Horizons API 7.3.0 和 MTR 4.0.5 仅用于编译。若已取得对应的 MTR Forge JAR，可在命令末尾添加 `-PmtrCompileJar=/path/to/mtr.jar`。构建产物位于 `build/libs/splineroads-3.1.0.jar`。
+使用 JDK 21 和随仓库提供的 Gradle 8.8 Wrapper。Linux、macOS 运行 `./gradlew clean build`，Windows 运行 `gradlew.bat clean build`。成品在 `build/libs/splineroads-3.1.0-1.21.1-fabric-beta.jar`。
 
-## 版本与来源
+首次构建需联网下载 Fabric Loom 1.7.4、Minecraft 官方映射、Fabric Loader、Fabric API 和编译用依赖。若已下载对应的 MTR Fabric JAR 和 Distant Horizons API 7.3.0，可指定 `-PmtrCompileJar=/path/to/mtr.jar` 和 `-PdhApiJar=/path/to/dh-api.jar`。两者均不打入成品。MTR 依赖使用较新版本的 Loom 发布，构建任务 `remapMtrApi` 通过 TinyRemapper 将其转换至当前游戏的编译命名空间。该中间文件仅供 javac 使用。
 
-正式版沿用 3.1.0-Beta.5 的程序逻辑，仅更新版本标识、模组信息和编辑器内的版本文字。安装包的 SHA-256 为 `65654f8c57114e715f5b3a0105a3d0bd83f11a8804383c9274a6d47859083ac0`。
+## 版本来源
 
-本仓库提供该版本的独立源码快照，构建时无需旧版 SR。源码包含从早期工程沿用的文件、本版维护源码，以及使用官方映射从本模组已编译类恢复的部分 Java 文件。恢复过程可能改变局部变量名和控制流写法。重新编译的字节码、调试信息和压缩结果可能与发行文件不同。安装时请使用发行页的正式 JAR。
+本分支从 [SR 3.1.0 的 Forge 源码快照](https://github.com/ShiraAya/Spline-Roads-Release/commit/fd7fd797bd8246d6401029321740db1d73b6fde2) 移植。原始源码包含从本项目旧类文件恢复的部分实现。Fabric 版使用独立的注册、事件、网络和 Mixin 接入，不需要旧 SR JAR。
 
 ## License
 

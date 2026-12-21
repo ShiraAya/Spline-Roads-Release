@@ -267,7 +267,7 @@ final class ParkingPanel {
     }
     private record Pad(VertexConsumer out,Matrix4f matrix,boolean alongX){
         void vertex(float u,float v,int color){
-            out.vertex(matrix,alongX?u:v,0,alongX?v:u).color(color).endVertex();
+            out.addVertex(matrix,alongX?u:v,0,alongX?v:u).setColor(color);
         }
         void rect(float u,float v,float endU,float endV,int color){
             if(endU<=u||endV<=v)return;

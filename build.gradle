@@ -1,21 +1,13 @@
 plugins {
-    id 'java'
-    id 'net.minecraftforge.gradle' version '6.0.54'
+    id 'fabric-loom' version '1.7.4'
 }
 
 group = 'com.sora.splineroads'
-version = '3.1.0'
+version = "3.1.0-${minecraft_version}-fabric-beta"
 base { archivesName = 'splineroads' }
-java.toolchain.languageVersion = JavaLanguageVersion.of(17)
-tasks.withType(JavaCompile).configureEach {
-    options.encoding = 'UTF-8'
-    // The DH API archive also carries source files. Only compile project sources.
-    options.compilerArgs.add('-implicit:none')
-}
 
-minecraft {
-    accessTransformer = file('src/main/resources/META-INF/accesstransformer.cfg')
-    mappings channel: 'official', version: '1.20.1'
+loom {
+    accessWidenerPath = file("src/main/resources/splineroads.accesswidener")
 }
 
 repositories {
@@ -25,16 +17,56 @@ repositories {
     }
 }
 
+// The optional MTR API ships in a mod produced by a newer Loom.
+// Remap its intermediary signatures for javac only. Nothing from MTR goes into SR.
+configurations {
+    mtrApi { transitive = false }
+    apiRemapper
+}
+
+def namedMtr = layout.buildDirectory.file("compile-api/mtr-${mtr_version}-named.jar")
+def gameMappings = providers.provider { loom.mappingsFile }
+def remapMtrApi = tasks.register('remapMtrApi', JavaExec) {
+    classpath = configurations.apiRemapper
+    mainClass = 'net.fabricmc.tinyremapper.Main'
+    maxHeapSize = '1G'
+    inputs.files(configurations.mtrApi)
+    inputs.file(gameMappings)
+    outputs.file(namedMtr)
+    doFirst {
+        def output = namedMtr.get().asFile
+        output.parentFile.mkdirs()
+        args configurations.mtrApi.singleFile.absolutePath, output.absolutePath,
+            gameMappings.get().absolutePath, 'intermediary', 'named', '--threads=2'
+    }
+}
+
 dependencies {
-    minecraft 'net.minecraftforge:forge:1.20.1-47.4.20'
-    compileOnly 'maven.modrinth:distanthorizonsapi:TuyyGndu'
-    if (project.hasProperty('mtrCompileJar')) compileOnly files(project.property('mtrCompileJar'))
-    else compileOnly 'maven.modrinth:minecraft-transit-railway:R05lh1Ys'
+    apiRemapper 'net.fabricmc:tiny-remapper:0.10.3'
+    compileOnly files(remapMtrApi)
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_version}"
+    if (project.hasProperty('dhApiJar')) compileOnly files(project.property('dhApiJar'))
+    else compileOnly 'maven.modrinth:distanthorizonsapi:TuyyGndu'
+    if (project.hasProperty('mtrCompileJar')) mtrApi files(project.property('mtrCompileJar'))
+    else mtrApi "maven.modrinth:minecraft-transit-railway:${mtr_version}"
+}
+
+java {
+    sourceCompatibility = JavaVersion.toVersion(java_release)
+    targetCompatibility = JavaVersion.toVersion(java_release)
+}
+tasks.withType(JavaCompile).configureEach {
+    options.incremental = false
+    options.encoding = 'UTF-8'
+    options.release = Integer.parseInt(java_release)
+    options.compilerArgs.addAll(['-implicit:none', '-Xmaxerrs', '2000'])
 }
 
 tasks.named('jar', Jar) {
     from('THIRD_PARTY_NOTICES.md') { into 'META-INF' }
     from('THIRD_PARTY_LICENSES') { into 'META-INF/licenses' }
     manifest { attributes 'Implementation-Version': project.version }
-    finalizedBy 'reobfJar'
 }

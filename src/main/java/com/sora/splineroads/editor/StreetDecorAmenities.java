@@ -15,7 +15,7 @@ import net.minecraft.world.inventory.CraftingMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemUtils;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.alchemy.PotionUtils;
+import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.alchemy.Potions;
 
 final class StreetDecorAmenities {
@@ -30,7 +30,7 @@ final class StreetDecorAmenities {
             level.playSound(null,nozzle.x,nozzle.y,nozzle.z,filling?SoundEvents.BOTTLE_FILL:SoundEvents.GENERIC_SPLASH,
                     SoundSource.BLOCKS,.65f,1.1f);
             if(filling){
-                var water=PotionUtils.setPotion(new ItemStack(Items.POTION),Potions.WATER);
+                var water=PotionContents.createItemStack(Items.POTION,Potions.WATER);
                 player.setItemInHand(InteractionHand.MAIN_HAND,ItemUtils.createFilledResult(hand,player,water));
                 player.awardStat(Stats.ITEM_USED.get(Items.GLASS_BOTTLE));
             }

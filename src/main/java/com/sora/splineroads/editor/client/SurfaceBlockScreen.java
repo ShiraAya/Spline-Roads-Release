@@ -36,7 +36,10 @@ final class SurfaceBlockScreen extends Screen {
         if(b==0&&tool.lifting){tool.lift(-dy*5/height);return true;}return super.mouseDragged(x,y,b,dx,dy);
     }
     @Override public boolean mouseReleased(double x,double y,int b){tool.lifting=false;return super.mouseReleased(x,y,b);}
-    @Override public boolean mouseScrolled(double x,double y,double amount){
-        if(hasControlDown()){tool.rotate(amount>0?1:-1);return true;}return super.mouseScrolled(x,y,amount);
+    @Override public boolean mouseScrolled(double x,double y,double horizontal,double amount){
+        if(hasControlDown()){tool.rotate(amount>0?1:-1);return true;}return super.mouseScrolled(x,y,horizontal,amount);
     }
+
+    // The editor draws over the active world. Screen.render now calls this hook itself.
+    @Override public void renderBackground(GuiGraphics graphics,int x,int y,float delta) {}
 }

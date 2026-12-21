@@ -280,7 +280,7 @@ final class ConstructionJobs {
          MinecraftServer server = level.getServer();
          boolean spare = this.inspections.size() == 1
             && server.getPlayerCount() == 1
-            && server.getAverageTickTime() < 30.0F
+            && server.getCurrentSmoothedTickTime() < 30.0F
             && this.jobs.values().stream().noneMatch(ConstructionJobs.Job::active);
          long until = System.nanoTime() + (spare ? 10000000 : 4000000);
          ArrayList<ConstructionJobs.Inspection> scans = new ArrayList<>(this.inspections.values());
@@ -902,7 +902,7 @@ final class ConstructionJobs {
          }
 
          List<ConstructionJobs.Job> owners = this.matching(p, op.equals("new") ? "" : group);
-         reply.putDouble("Mspt", p.serverLevel().getServer().getAverageTickTime());
+         reply.putDouble("Mspt", p.serverLevel().getServer().getCurrentSmoothedTickTime());
          int index = j == null ? 0 : owners.indexOf(j);
          reply.putInt("Index", index);
          reply.putInt("Jobs", owners.size());
@@ -1347,7 +1347,7 @@ final class ConstructionJobs {
    }
 
    private static int requestBudget(ServerLevel level, ConstructionJobs.Job job) {
-      return level.getServer().getAverageTickTime() > 50.0F ? 1 : job.speed.requests;
+      return level.getServer().getCurrentSmoothedTickTime() > 50.0F ? 1 : job.speed.requests;
    }
 
    static void advance(ServerLevel level, GraphStorage store, ServerPlayer p, ConstructionJobs.Job j) {

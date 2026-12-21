@@ -14,7 +14,6 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
-import net.minecraftforge.client.model.pipeline.VertexConsumerWrapper;
 
 /** Read-only render view of the captured cell, including its own fluid and model data. */
 record DecorBlockView(ClientLevel level,BlockPos pos,BlockState state,BlockEntity entity) implements BlockAndTintGetter {
@@ -31,13 +30,18 @@ record DecorBlockView(ClientLevel level,BlockPos pos,BlockState state,BlockEntit
         var fluid=state.getFluidState();
         var target=buffers.getBuffer(ItemBlockRenderTypes.getRenderLayer(fluid));
         // LiquidBlockRenderer emits chunk-local positions. Move the same vertices into the facility pose.
-        var vertices=new VertexConsumerWrapper(target){
-            @Override public VertexConsumer vertex(double x,double y,double z){
-                parent.vertex(pose.pose(),(float)(x-(pos.getX()&15)),(float)(y-(pos.getY()&15)),(float)(z-(pos.getZ()&15)));
+        var vertices=new VertexConsumer(){
+            private final VertexConsumer parent=target;
+            @Override public VertexConsumer setColor(int r,int g,int b,int a){parent.setColor(r,g,b,a);return this;}
+            @Override public VertexConsumer setUv(float u,float v){parent.setUv(u,v);return this;}
+            @Override public VertexConsumer setUv1(int u,int v){parent.setUv1(u,v);return this;}
+            @Override public VertexConsumer setUv2(int u,int v){parent.setUv2(u,v);return this;}
+            @Override public VertexConsumer addVertex(float x,float y,float z){
+                parent.addVertex(pose.pose(),(float)(x-(pos.getX()&15)),(float)(y-(pos.getY()&15)),(float)(z-(pos.getZ()&15)));
                 return this;
             }
-            @Override public VertexConsumer normal(float x,float y,float z){
-                parent.normal(pose.normal(),x,y,z);return this;
+            @Override public VertexConsumer setNormal(float x,float y,float z){
+                parent.setNormal(pose,x,y,z);return this;
             }
         };
         Minecraft.getInstance().getBlockRenderer().renderLiquid(pos,this,vertices,state,fluid);

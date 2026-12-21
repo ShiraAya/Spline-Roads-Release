@@ -96,14 +96,16 @@ final class LanePreviewCache implements AutoCloseable {
      * road materials. Only accepts the layers used by laneGeometry. */
     private final class Collector implements MultiBufferSource {
         final Map<RenderType, BufferBuilder> buffers = new LinkedHashMap<>();
+        final java.util.Map<BufferBuilder, com.mojang.blaze3d.vertex.ByteBufferBuilder> allocations = new java.util.IdentityHashMap<>();
         RenderType last;
         BufferBuilder temporary;
         Collector(Collection<RenderType> fixed) {
             for(var type:fixed)buffers.put(type,null);
         }
         private BufferBuilder begin(RenderType type) {
-            var b=new BufferBuilder(4096);
-            b.begin(type.mode(),type.format());
+            var memory=new com.mojang.blaze3d.vertex.ByteBufferBuilder(4096);
+            var b=new BufferBuilder(memory,type.mode(),type.format());
+            allocations.put(b,memory);
             return b;
         }
         @Override public VertexConsumer getBuffer(RenderType type) {
@@ -135,15 +137,17 @@ final class LanePreviewCache implements AutoCloseable {
             }
         }
         void abandon(){
-            if(temporary!=null)temporary.discard();
-            for(var value:buffers.values())if(value!=null)value.discard();
+            allocations.values().forEach(com.mojang.blaze3d.vertex.ByteBufferBuilder::close);allocations.clear();
         }
         void upload(RenderType type, BufferBuilder builder){
-            var data=builder.endOrDiscardIfEmpty();
+            try(var memory=allocations.remove(builder)){uploadMesh(type,builder);}
+        }
+        void uploadMesh(RenderType type, BufferBuilder builder){
+            var data=builder.build();
             if(data==null)return;
-            int size=data.drawState().vertexBufferSize();
+            int size=data.vertexBuffer().remaining();
             if(allocated+size>MAX_BYTES||passes.size()>=1024){
-                lastReject="budget";data.release();throw new Skip();
+                lastReject="budget";data.close();throw new Skip();
             }
             var vbo=new VertexBuffer(VertexBuffer.Usage.STATIC);
             boolean consumed=false;
@@ -151,7 +155,7 @@ final class LanePreviewCache implements AutoCloseable {
                 vbo.bind();consumed=true;vbo.upload(data);
                 passes.add(new Pass(type,vbo));bytes+=size;allocated+=size;
             } catch(RuntimeException ex) {
-                if(!consumed)data.release();
+                if(!consumed)data.close();
                 vbo.close();throw ex;
             }
         }

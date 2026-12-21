@@ -110,7 +110,7 @@ final class MetroRename {
                 missing.forEach((key,file)->{
                     if(!Files.isRegularFile(file))return;
                     try{
-                        var page=MetroPage.decode(NbtIo.readCompressed(file.toFile()));
+                        var page=MetroPage.decode(NbtIo.readCompressed(file,net.minecraft.nbt.NbtAccounter.unlimitedHeap()));
                         if(page.id().equals(key))found.put(key,boards(page));
                     }catch(IOException e){throw new UncheckedIOException("读取车站标牌记录失败",e);}
                 });

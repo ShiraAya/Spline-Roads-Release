@@ -48,7 +48,6 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
-import net.minecraftforge.fml.ModList;
 import org.slf4j.Logger;
 
 final class MetroJobs {
@@ -268,20 +267,20 @@ final class MetroJobs {
 
    private static void checkSiding(ServerLevel world, MetroPlan plan) {
       for (BlockPos node : contacts(plan)) {
-         if (!BuiltInRegistries.BLOCK.getKey(world.getBlockState(node).getBlock()).equals(new ResourceLocation("mtr", "rail"))) {
+         if (!BuiltInRegistries.BLOCK.getKey(world.getBlockState(node).getBlock()).equals(ResourceLocation.fromNamespaceAndPath("mtr", "rail"))) {
             throw new MetroSurvey.Conflict(node, "既有站台或接轨节点已变化，请检查后再试");
          }
       }
 
       BlockPos p = plan.request().siding();
-      if (p != null && !BuiltInRegistries.BLOCK.getKey(world.getBlockState(p).getBlock()).equals(new ResourceLocation("mtr", "rail"))) {
+      if (p != null && !BuiltInRegistries.BLOCK.getKey(world.getBlockState(p).getBlock()).equals(ResourceLocation.fromNamespaceAndPath("mtr", "rail"))) {
          throw new MetroSurvey.Conflict(p, "车厂侧线的列车节点已缺失");
       }
    }
 
    private static void requireMtr() {
       if (!MetroBridge.available()) {
-         throw new IllegalArgumentException("地铁工具需要 MTR 4.0.5（Forge 1.20.1）");
+         throw new IllegalArgumentException("地铁工具需要 MTR 4.1.0-beta.2（Fabric 1.21.1）");
       }
    }
 
@@ -344,7 +343,7 @@ final class MetroJobs {
    void preview(ServerPlayer player, CompoundTag input) {
       this.cancel(player);
       MetroPlan.Request request = this.resolve(MetroPlan.Request.read(input.getCompound("Metro")));
-      if (request.mode() != MetroPlan.Mode.SINGLE || ModList.get().isLoaded("mtr")) {
+      if (request.mode() != MetroPlan.Mode.SINGLE || net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("mtr")) {
          requireMtr();
       }
 
@@ -1236,7 +1235,7 @@ final class MetroJobs {
          CompletableFuture<MetroPlan.Origin> origin = input.mode() == MetroPlan.Mode.EXTEND
             ? MetroBridge.origin(level, input)
             : CompletableFuture.completedFuture(null);
-         boolean markers = !ModList.get().isLoaded("mtr");
+         boolean markers = !net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("mtr");
          this.geometry = angle.thenCombineAsync(
             origin, (value, base) -> MetroJobs.shape(snapshot.fit(), value, this.owner, this.id, base, markers), MetroJobs.WORK
          );

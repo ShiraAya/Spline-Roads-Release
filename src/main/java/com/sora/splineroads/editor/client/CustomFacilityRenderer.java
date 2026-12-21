@@ -22,7 +22,7 @@ final class CustomFacilityRenderer {
     }
     private record Material(RenderType normal,RenderType solid,RenderType emission){}
     private static Material texture(FacilityModel model,int slot){
-        var key=new ResourceLocation("splineroads","local_facility/"+model.id+"/"+slot);
+        var key=ResourceLocation.fromNamespaceAndPath("splineroads","local_facility/"+model.id+"/"+slot);
         try(var in=new ByteArrayInputStream(model.textures.get(slot).png())){
             var source=NativeImage.read(in);
             int w=source.getWidth(),h=source.getHeight();
@@ -90,11 +90,11 @@ final class CustomFacilityRenderer {
                     for(int i=0;i<4;i++){
                         var v=corners.get(FacilityModel.corner(side,i));
                         int uv=(i+face.quarterTurns())%4;
-                        out.vertex(transform.pose(),(float)v.x,(float)v.y,(float)v.z)
-                            .color(preview?160:255,preview?232:255,255,preview?184:255)
-                            .uv((float)(uv<2?face.u0():face.u1()),(float)(uv==0||uv==3?face.v0():face.v1()))
-                            .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light)
-                            .normal(transform.normal(),(float)n.x,(float)n.y,(float)n.z).endVertex();
+                        out.addVertex(transform.pose(),(float)v.x,(float)v.y,(float)v.z)
+                            .setColor(preview?160:255,preview?232:255,255,preview?184:255)
+                            .setUv((float)(uv<2?face.u0():face.u1()),(float)(uv==0||uv==3?face.v0():face.v1()))
+                            .setOverlay(OverlayTexture.NO_OVERLAY).setLight(light)
+                            .setNormal(transform,(float)n.x,(float)n.y,(float)n.z);
                     }
                 }
             }

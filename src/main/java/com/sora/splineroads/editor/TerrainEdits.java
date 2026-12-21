@@ -987,7 +987,7 @@ final class TerrainEdits {
             return TerrainEdits.AIR;
          } else {
             BlockEntity entity = block.hasBlockEntity() ? level.getBlockEntity(p) : null;
-            return new TerrainEdits.State(block, entity == null ? null : entity.saveWithFullMetadata());
+            return new TerrainEdits.State(block, entity == null ? null : entity.saveWithFullMetadata(level.registryAccess()));
          }
       }
 
@@ -1021,7 +1021,7 @@ final class TerrainEdits {
             throw new IllegalStateException("方块写入失败：" + p.toShortString());
          } else {
             if (this.data != null) {
-               BlockEntity restored = BlockEntity.loadStatic(p, this.block, this.data.copy());
+               BlockEntity restored = BlockEntity.loadStatic(p, this.block, this.data.copy(),level.registryAccess());
                if (restored == null) {
                   throw new IllegalStateException("方块实体恢复失败：" + p.toShortString());
                }

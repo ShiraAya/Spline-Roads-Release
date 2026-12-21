@@ -1221,7 +1221,7 @@ final class MetroPanel {
             fitLabel(g,selected<0?"先在路边点入口 · 可添加多处":
                     "出入口 "+exitCount(selected)+" 处 · 可拖动、旋转、增删",x,311,188,1.08f,CYAN);
             fitLabel(g,transit?(direction==Direction.EAST?"正向朝东":"正向朝南")+" · 两端各留 4 m 短轨":
-                    "未装 MTR 4.0.5 · 仅可单独建站",x,332,188,1.04f,MUTED);
+                    "未装 MTR 4.1.0-beta.2 · 仅可单独建站",x,332,188,1.04f,MUTED);
         }else fitLabel(g,(selected<0?"":"本站 "+exitCount(selected)+" 个口 · ")+"车厂侧线 X Y Z 选填",x,308,188,1.04f,TEXT);
         if(plan==null){
             var info=!transit?"站台两端及向外 4 m 各放原木":mode==Mode.SINGLE?"车厂与运营由玩家在 MTR 设置":picking?"点击绿色标记或侧线开口端":"首站后方引出 · 末站前方折返";

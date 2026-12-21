@@ -33,7 +33,7 @@ public final class StreetDecorStore extends SavedData {
     private static final Map<ServerLevel,StreetDecorStore> servers=Collections.synchronizedMap(new WeakHashMap<>());
 
     static StreetDecorStore server(ServerLevel level){
-        return servers.computeIfAbsent(level,l->l.getDataStorage().computeIfAbsent(StreetDecorStore::read,StreetDecorStore::new,"splineroads_decor"));
+        return servers.computeIfAbsent(level,l->l.getDataStorage().computeIfAbsent(new SavedData.Factory<>(StreetDecorStore::new,(tag,lookup)->read(tag),null),"splineroads_decor"));
     }
     public static StreetDecorStore client(Level level){return clients.computeIfAbsent(level,l->new StreetDecorStore());}
     public Collection<StreetDecor> objects(){return objectView;}
@@ -111,7 +111,7 @@ public final class StreetDecorStore extends SavedData {
             return StreetDecor.block(row.getUUID("Id"),row.getUUID("Owner"),GraphStorage.point(row),row.getInt("Rotation"),row.getString("Block"),row.getBoolean("Paid"),row.getDouble("SupportY"),row.getBoolean("Manual"),row.getString("Support"),row.contains("Snapshot")?DecorBlockSnapshot.read(row.getCompound("Snapshot")):null);
         return new StreetDecor(row.getUUID("Id"),row.getUUID("Owner"),StreetDecor.Kind.valueOf(row.getString("Kind")),GraphStorage.point(row),row.getInt("Rotation"));
     }
-    @Override public CompoundTag save(CompoundTag tag){
+    @Override public CompoundTag save(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries){
         var list=new ListTag();objects.values().forEach(item->list.add(encode(item)));tag.put("Facilities",list);return tag;
     }
     static StreetDecorStore read(CompoundTag tag){

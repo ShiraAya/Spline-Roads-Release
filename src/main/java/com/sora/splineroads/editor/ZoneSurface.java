@@ -200,7 +200,7 @@ final class ZoneSurface {
                 // NBT goes only into the server's journal. The client receives
                 // counts, never inventory contents or block entity tags.
                 var entity=level.getBlockEntity(pos);
-                if(entity!=null){entities++;tag=entity.saveWithFullMetadata();mix(tag.hashCode());}
+                if(entity!=null){entities++;tag=entity.saveWithFullMetadata(level.registryAccess());mix(tag.hashCode());}
             }
             if(expected==null)recorded.record(pos,state,tag);
             else seen=expected.compare(level,seen,pos,state,tag);

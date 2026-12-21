@@ -7,7 +7,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraftforge.client.model.data.ModelData;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.culling.Frustum;
@@ -76,7 +75,7 @@ final class StreetDecorRender {
         var editor=Minecraft.getInstance().screen instanceof EditorScreen ui?ui:null;
         UUID hidden=editor==null?null:editor.selectedDecor.hiddenSourceId();
         // The cabinet is baked with neighbouring fixtures. Only the hinged arm moves.
-        double time=level.getGameTime()+(double)Minecraft.getInstance().getFrameTime();
+        double time=level.getGameTime()+(double)Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(true);
         for(var gate:com.sora.splineroads.editor.TollGates.arms(level))if(frustum.isVisible(gate.sweep())){
             CityEditor.renderFixtures(pose.last().pose(),buffers,gate.parts(time));
             rendered=true;
@@ -115,7 +114,7 @@ final class StreetDecorRender {
             var state=k.snapshot.state();
             if(state.getBlock() instanceof EntityBlock host)try{
                 var entity=host.newBlockEntity(pos,state);
-                if(entity!=null){entity.load(k.snapshot.entityTag());entity.setLevel(level);return Optional.of(entity);}
+                if(entity!=null){entity.loadWithComponents(k.snapshot.entityTag(),level.registryAccess());entity.setLevel(level);return Optional.of(entity);}
             }catch(RuntimeException ignored){/* A custom renderer may require a real installed entity. */}
             return Optional.empty();
         }).orElse(null);
@@ -142,12 +141,11 @@ final class StreetDecorRender {
             try{
                 if(!state.getFluidState().isEmpty()){view.renderFluid(pose.last(),buffers);baked=true;}
                 if(state.getRenderShape()==RenderShape.MODEL){
-                    var data=renderer.getBlockModel(state).getModelData(view,pos,state,entity==null?ModelData.EMPTY:entity.getModelData());
-                    renderer.renderSingleBlock(state,pose,buffers,light,overlay,data,null);baked=true;
+                    renderer.renderSingleBlock(state,pose,buffers,light,overlay);baked=true;
                 }
                 if(entity!=null){
                     var custom=mc.getBlockEntityRenderDispatcher().getRenderer(entity);
-                    if(custom!=null){custom.render(entity,mc.getFrameTime(),pose,buffers,light,overlay);return;}
+                    if(custom!=null){custom.render(entity,mc.getTimer().getGameTimeDeltaPartialTick(true),pose,buffers,light,overlay);return;}
                 }
                 if(baked)return;
             }catch(RuntimeException ignored){if(baked)return;}

@@ -11,7 +11,6 @@ import java.security.*;
 import java.util.*;
 import java.util.zip.*;
 import javax.imageio.ImageIO;
-import net.minecraftforge.fml.loading.FMLPaths;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 /** Reads bounded input in place. Zip entries and saved texture paths are never extracted. */
@@ -20,7 +19,7 @@ public final class FacilityCatalog {
     public record Catalog(Map<String,FacilityModel> byId,List<String> errors){}
     private static volatile Catalog current=new Catalog(Map.of(),List.of());
     public static Catalog current(){return current;}
-    public static synchronized void reload(){current=load(FMLPaths.GAMEDIR.get().resolve("sr_facilities"));}
+    public static synchronized void reload(){current=load(net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir().resolve("sr_facilities"));}
     public static Catalog load(Path root){
         var models=new LinkedHashMap<String,FacilityModel>();var errors=new ArrayList<String>();
         try{

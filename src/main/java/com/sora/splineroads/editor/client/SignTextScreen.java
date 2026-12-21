@@ -11,15 +11,9 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.InputEvent;
-import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
-import net.minecraftforge.eventbus.api.*;
-import net.minecraftforge.fml.common.Mod;
 import org.lwjgl.glfw.GLFW;
 
 /** A small world-side editor, independent of the road camera and construction interface. */
-@Mod.EventBusSubscriber(modid="splineroads",value=Dist.CLIENT)
 public final class SignTextScreen extends Screen {
     private static long requestSequence,openingRequest,openingUntil;
     private final UUID token;
@@ -37,17 +31,15 @@ public final class SignTextScreen extends Screen {
         }
         fields=List.copyOf(entries);
     }
-    @SubscribeEvent(priority=EventPriority.HIGH)
-    public static void use(InputEvent.InteractionKeyMappingTriggered event){
+    public static boolean use(){
         var mc=Minecraft.getInstance();
-        if(!event.isUseItem()||event.getHand()!=InteractionHand.MAIN_HAND||mc.screen!=null||mc.player==null
-                ||!mc.player.getMainHandItem().is(SplineTools.TEXT_TOOL.get()))return;
-        event.setCanceled(true);event.setSwingHand(false);
-        long now=net.minecraft.Util.getMillis();if(openingRequest!=0&&now<openingUntil)return;
+        if(mc.screen!=null||mc.player==null
+                ||!mc.player.getMainHandItem().is(SplineTools.TEXT_TOOL.get()))return false;
+        long now=net.minecraft.Util.getMillis();if(openingRequest!=0&&now<openingUntil)return true;
         openingRequest=++requestSequence;openingUntil=now+30_000;
-        var message=EditorNetwork.message("openSignText");message.putLong("Request",openingRequest);EditorNetwork.send(message);
+        var message=EditorNetwork.message("openSignText");message.putLong("Request",openingRequest);EditorNetwork.send(message);return true;
     }
-    @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut event){openingRequest=0;openingUntil=0;}
+    public static void logout(){openingRequest=0;openingUntil=0;}
     static boolean receive(CompoundTag reply){
         if(!reply.getBoolean("SignTextReply"))return false;
         var mc=Minecraft.getInstance();if(mc.player==null)return true;
@@ -107,7 +99,7 @@ public final class SignTextScreen extends Screen {
     }
     @Override public boolean isPauseScreen(){return false;}
     @Override public void render(GuiGraphics g,int mouseX,int mouseY,float partialTick){
-        renderBackground(g);g.fill(left,top,left+panelWidth,top+panelHeight,0xf0203037);
+        super.renderBackground(g,mouseX,mouseY,partialTick);g.fill(left,top,left+panelWidth,top+panelHeight,0xf0203037);
         g.fill(left,top,left+panelWidth,top+2,0xff66c8df);
         g.drawString(font,Component.literal("文字工具 · ").append(title),left+16,top+15,0xffe6eff2,false);
         g.drawString(font,"Ctrl + Enter 保存",left+16,top+31,0xffaabcc3,false);
@@ -117,4 +109,7 @@ public final class SignTextScreen extends Screen {
         if(fields.size()>rows)g.drawCenteredString(font,(page+1)+"/"+((fields.size()+rows-1)/rows),left+64,top+panelHeight-24,0xffe6eff2);
         super.render(g,mouseX,mouseY,partialTick);
     }
+
+    // The editor draws over the active world. Screen.render now calls this hook itself.
+    @Override public void renderBackground(GuiGraphics graphics,int x,int y,float delta) {}
 }

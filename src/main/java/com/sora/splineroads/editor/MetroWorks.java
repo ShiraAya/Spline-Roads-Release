@@ -88,7 +88,13 @@ public final class MetroWorks {
    static void sign(MetroWorks.Layout out, BlockPos pos, Direction face, String line, String title, String sub) {
       BlockState state = (BlockState)Blocks.DARK_OAK_WALL_SIGN.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, face);
       out.blocks.put(pos, state);
-      CompoundTag tag = new SignBlockEntity(pos, state).saveWithFullMetadata();
+      // Match the complete state that the transaction reads back after placement,
+      // including the back face of the sign and vanilla component metadata.
+      var server = FabricEvents.server();
+      var registries = server == null
+         ? net.minecraft.core.RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY)
+         : server.registryAccess();
+      CompoundTag tag = new SignBlockEntity(pos, state).saveWithFullMetadata(registries);
       SignText text = new SignText()
          .setColor(DyeColor.WHITE)
          .setHasGlowingText(true)
@@ -101,7 +107,7 @@ public final class MetroWorks {
    }
 
    static BlockState mtr(String name) {
-      ResourceLocation id = new ResourceLocation("mtr", name);
+      ResourceLocation id = ResourceLocation.fromNamespaceAndPath("mtr", name);
       return ((Block)BuiltInRegistries.BLOCK.getOptional(id).orElseThrow(() -> new IllegalArgumentException("缺少 MTR 方块 " + id))).defaultBlockState();
    }
 
