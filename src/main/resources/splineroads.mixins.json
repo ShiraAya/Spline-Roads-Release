@@ -24,7 +24,9 @@
     "ClientLevelMixin",
     "PacketMixin",
     "RainMixin",
-    "VisibilityMixin"
+    "VisibilityMixin",
+    "XaeroWorldMixin",
+    "XaeroMiniMixin"
   ],
   "injectors": {
     "defaultRequire": 1

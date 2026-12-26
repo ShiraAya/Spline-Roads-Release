@@ -60,6 +60,8 @@ final class InterchangeElevations {
         for(var leg:source){
             if(leg.name().endsWith(" 非定向左转"))flyovers.add(leg);else fitted.add(leg);
         }
+        var middle=middleIndirect(flyovers,fitted);
+        if(middle!=null){fitted.addAll(middle);return restoreOrder(source,fitted);}
         // Reflecting absolute heights can turn a flyover crest into a below-ground dip.
         // Refit both indirect paths from their real mouths and the already fitted decks.
         // Give the movement returning to the lower host the lower crossing layer.
@@ -68,6 +70,67 @@ final class InterchangeElevations {
         flyovers.sort(Comparator.comparingDouble(leg->leg.knots().get(leg.knots().size()-1).point().y()-leg.knots().get(0).point().y()));
         addOpposed(fitted,flyovers);
         return restoreOrder(source,fitted);
+    }
+    /** The indirect half-clover has two through decks with space between
+     * them. Fit both turns together. A feasible pair goes over the low road
+     * and under the high one, without creating a third level or moving a fork. */
+    private static List<InterchangeLayout.Leg> middleIndirect(List<InterchangeLayout.Leg> turns,List<InterchangeLayout.Leg> fixed){
+        if(turns.size()!=2)return null;
+        var obstacles=fixed.stream().map(InterchangeElevations::footprint).toList();
+        var result=new ArrayList<InterchangeLayout.Leg>();
+        for(var leg:turns){
+            var own=footprint(leg);double length=own.path().length();
+            double first=leg.knots().get(0).point().y(),last=leg.knots().get(leg.knots().size()-1).point().y();
+            double low=Math.min(first,last),high=Math.max(first,last);
+            if(high-low<2*(CLEARANCE+RESERVE))return null;
+            // Measure from the lower terminal so the same calculation works
+            // when a quarter turn exchanges the upper/lower main roads.
+            boolean ascending=first<last;
+            double lowEnd=0,highEnd=length;
+            var lower=new ArrayList<Window>();
+            for(var obstacle:obstacles)for(var w:contacts(own,obstacle)){
+                double from=ascending?w.from():length-w.to(),to=ascending?w.to():length-w.from();
+                if(from<.02)lowEnd=Math.max(lowEnd,to);
+                else if(to>length-.02)highEnd=Math.min(highEnd,from);
+                else if(obstacle.leg().ramp()||w.height()<high-1e-6)
+                    lower.add(new Window(from,to,w.height()));
+            }
+            lowEnd+=LANDING;highEnd-=LANDING;
+            // Maximize horizontal run. On diagonally opposed loops a returning
+            // branch can constrain the climb before it reaches the high road.
+            for(var w:lower){
+                double target=(w.height()+CLEARANCE+RESERVE-low)/(high-low);
+                if(target>1)return null;
+                if(target>0)highEnd=Math.min(highEnd,lowEnd+(w.from()-lowEnd)/inverseRise(target));
+            }
+            double start=ascending?lowEnd:length-highEnd,end=ascending?highEnd:length-lowEnd;
+            if(end<=start+2)return null;
+            result.add(reshape(leg,own,new Profile(first,last,start,end,first,start,start)));
+        }
+        // Validate the sampled, full-width surfaces, including both mutual
+        // crossings when the two loop quadrants are diagonally opposed.
+        var one=footprint(result.get(0));var two=footprint(result.get(1));
+        if(!separated(one,two))return null;
+        for(var fixedRoad:obstacles)
+            if(!separated(one,fixedRoad)||!separated(two,fixedRoad))return null;
+        return result;
+    }
+    private static boolean separated(Footprint own,Footprint other){
+        // The only designed coplanar overlaps are the shared right-turn stems.
+        var a=own.leg().name();var b=other.leg().name();
+        boolean stem=b.endsWith(" 右转")&&(a.charAt(0)==b.charAt(0)||a.charAt(2)==b.charAt(2));
+        for(var face:own.faces())for(var peer:other.faces()){
+            var polygon=RoadEnvelope.overlap(face,peer);if(!RoadEnvelope.hasArea(polygon))continue;
+            double low=Double.POSITIVE_INFINITY,high=Double.NEGATIVE_INFINITY;
+            for(var p:polygon){
+                double dy=face.yAt(p)-peer.yAt(p);
+                low=Math.min(low,dy);high=Math.max(high,dy);
+            }
+            if(low>=CLEARANCE+RESERVE||high<=-CLEARANCE-RESERVE)continue;
+            if(stem&&low>=-1e-6&&high<=1e-6)continue;
+            return false;
+        }
+        return true;
     }
     private static boolean sameMouthLevels(InterchangeLayout.Leg a,InterchangeLayout.Leg b){
         return Math.abs(a.knots().get(0).point().y()-b.knots().get(0).point().y())<1e-7

@@ -187,7 +187,7 @@ public final class InlineStation {
                 for(var deck:RoadEnvelope.strip(path,left,right,b.height(),core.edge().clearance())){
                     for(var fixed:fittings){
                         var issue=RoadEnvelope.check(deck,fixed);
-                        if(issue!=null)throw new IllegalArgumentException("收费设施侵入慢行通道，请移动站中心："+issue.message());
+                        if(issue!=null&&!ForceBuild.enabled())throw new IllegalArgumentException("收费设施侵入慢行通道，请移动站中心："+issue.message());
                     }
                 }
             }

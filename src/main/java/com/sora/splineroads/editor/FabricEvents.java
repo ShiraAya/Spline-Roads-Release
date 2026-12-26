@@ -12,12 +12,16 @@ public final class FabricEvents {
 
     public static void register() {
         ServerLifecycleEvents.SERVER_STARTING.register(server -> current = server);
+        ServerLifecycleEvents.SERVER_STARTED.register(BuildPolicy::load);
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> BuildPolicy.sync(handler.player, false));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> BuildPolicy.forget(handler.player));
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             EditorServer.stopping(server);
             RoadMapNetwork.stop();
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             EditorServer.stop();
+            BuildPolicy.clear();
             current = null;
         });
         ServerWorldEvents.UNLOAD.register((server, level) -> {
@@ -36,7 +40,11 @@ public final class FabricEvents {
             LegacyDhTiles.tick(level);
             for (var player : level.players()) RoadMapNetwork.tick(player);
         });
-        ServerTickEvents.END_SERVER_TICK.register(server -> CustomBuildings.captureTick());
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            CustomBuildings.captureTick();
+            if (server.getTickCount() % 10 == 0)
+                for (var player : server.getPlayerList().getPlayers()) BuildPolicy.refreshPermissions(player);
+        });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             EditorServer.forget(handler.player.getUUID());
             RoadMapNetwork.logout(handler.player);

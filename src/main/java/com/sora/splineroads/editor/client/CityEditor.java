@@ -1,5 +1,6 @@
 package com.sora.splineroads.editor.client;
 
+import com.sora.splineroads.graph.ForceBuild;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
@@ -586,6 +587,10 @@ public final class CityEditor {
    private static void updateLevel() {
       ClientLevel level = Minecraft.getInstance().level;
       if (level != lastLevel) {
+         if (level == null && !Minecraft.getInstance().hasSingleplayerServer()) {
+            ForceBuild.synchronize(false);
+            managesPolicy = false;
+         }
          CustomBuildingPanel.leaveWorld();
          MetroPanel.leaveWorld();
          RoadAsphaltModel.resetFinishes();
@@ -628,6 +633,8 @@ public final class CityEditor {
       PavementExposure.chunkChanged(chunkX, chunkZ);
    }
 
+   static boolean managesPolicy;
+
    public static void receive(CompoundTag t) {
       Minecraft mc = Minecraft.getInstance();
       updateLevel();
@@ -636,6 +643,13 @@ public final class CityEditor {
             if (!ClientRoadMaps.receive(t)) {
                String var2 = t.getString("Action");
                switch (var2) {
+                  case "forcePolicy":
+                     // The integrated server owns the shared policy. A delayed
+                     // client packet must never change the authoritative value.
+                     if (!mc.hasSingleplayerServer()) ForceBuild.synchronize(t.getBoolean("Enabled"));
+                     managesPolicy = t.getBoolean("Manage");
+                     if (mc.screen instanceof EditorScreen screen) screen.policyChanged(t.getBoolean("Refresh"));
+                     break;
                   case "customCatalog":
                      CustomBuildingPanel.receive(t);
                      break;
@@ -1406,7 +1420,7 @@ public final class CityEditor {
       RoadForm form = s.segment().edge().surfaceForm();
       if (form == null || !form.classic() && form.faces().isEmpty()) {
          if (mouth == null) {
-            render(matrix, buffers, path, s.segment().edge().profile(), ramp, s.markings(path));
+            render(matrix, buffers, path, s.segment().edge().profile(), ramp, s.markings(path), false, List.of(), s.segment().edge().rail().sources());
          } else {
             drawMouth(matrix, buffers, mouth, ramp, true);
          }
@@ -1581,7 +1595,8 @@ public final class CityEditor {
                selected,
                List.of(),
                s.segment().edge().excavation().spans().stream().anyMatch(RoadCut.Span::roof),
-               s.streamed == null ? List.of() : s.streamed.paving()
+               s.streamed == null ? List.of() : s.streamed.paving(),
+               s.segment().edge().rail().sources()
             );
          } else {
             drawMouth(matrix, buffers, mouth, selected, false);
@@ -1807,7 +1822,7 @@ public final class CityEditor {
    }
 
    private static void render(Matrix4f m, MultiBufferSource buffers, RoadRibbon ribbon, CrossSection profile, boolean preview, List<RoadPaint.Strip> markings) {
-      render(m, buffers, ribbon, profile, preview, markings, false, List.of());
+      render(m, buffers, ribbon, profile, preview, markings, false, List.of(), List.of());
    }
 
    private static List<RoadRibbon.Station> renderStations(RoadRibbon ribbon, CrossSection profile, boolean roofed) {
@@ -1852,7 +1867,8 @@ public final class CityEditor {
       boolean preview,
       List<RoadPaint.Strip> markings,
       boolean roofed,
-      List<PlantingPavement> paving
+      List<PlantingPavement> paving,
+      List<String> railSources
    ) {
       double width = profile.width();
       double start = -width / 2.0;
@@ -1864,9 +1880,12 @@ public final class CityEditor {
          double end = start + band.width();
          double center = (start + end) / 2.0;
          double lift = band.height() + (band.kind() == CrossSection.Kind.RAILBED ? 0.003 : 0.008);
+         boolean mtr3 = band.kind() == CrossSection.Kind.RAILBED && buffers instanceof RoadMesh
+            && !railSources.isEmpty() && railSources.get(0).startsWith("mtr3:");
          PlantingPavement.Emit draw = (p, q, r, t, id) -> {
             CityEditor.Appearance app = materials.computeIfAbsent(id, key -> appearance(key, materialOrigin));
-            VertexConsumer road = buffers.getBuffer(PavementMaterial.band(app.texture()));
+            RenderType type = PavementMaterial.band(app.texture());
+            VertexConsumer road = buffers.getBuffer(mtr3 ? RoadMesh.Mtr3Bed.layer(type) : type);
             bandFace(road, m, p, q, r, t, lift, preview ? 5424592 : app.color(), app);
          };
 
@@ -2207,7 +2226,7 @@ public final class CityEditor {
          String name = switch (surface) {
             case PAINT, ROAD_MARKING, SIGN_BOARD, ROAD_PAVEMENT -> "";
             case METAL, SIGN_METAL -> "iron_block";
-            case CONCRETE -> "smooth_stone";
+            case CONCRETE, PIER -> "smooth_stone";
             case SOIL -> "dirt";
             case LEAVES -> "oak_leaves";
             case GLASS -> "";
@@ -2319,7 +2338,9 @@ public final class CityEditor {
                List<Point3> b = part.top(a);
                boolean luminous = part.surface() == RoadFixtures.Surface.LAMP || part.surface() == RoadFixtures.Surface.TOLL_BEACON;
                int color = part.color();
-               if (part.surface() == RoadFixtures.Surface.ROAD_MARKING) {
+               if (part.surface() == RoadFixtures.Surface.PIER) {
+                  PierMesh.emit(v, m, fixtures, partIndex, a, b, FIXTURE_VERTEX);
+               } else if (part.surface() == RoadFixtures.Surface.ROAD_MARKING) {
                   fixtureFace(v, m, b.get(0), b.get(1), b.get(2), b.get(3), color, false);
                } else if (part.surface() == RoadFixtures.Surface.ROAD_PAVEMENT) {
                   roadFace(v, m, b.get(0), b.get(1), b.get(2), b.get(3), 0.008, 14474460, 0.25);

@@ -90,7 +90,7 @@ final class JobPanel {
     void draw(GuiGraphics g){
         int w=screen.logicalWidth(),r=right(),text=EditorStyle.TEXT,muted=EditorStyle.MUTED,cyan=EditorStyle.CYAN;
         g.fill(0,0,w,506,0xff25343c);g.fill(0,0,w,36,EditorStyle.PANEL);g.fill(0,453,w,506,EditorStyle.PANEL);
-        EditorStyle.label(g,"SPLINE ROADS / 3.1.0",14,10,1.82f,text);label(g,"建造任务管理器",Math.min(274,w/3),11,text);
+        EditorStyle.label(g,"SPLINE ROADS / 3.1.1",14,10,1.82f,text);label(g,"建造任务管理器",Math.min(274,w/3),11,text);
         EditorStyle.fitLabel(g,"施工状态 / 性能诊断",w-178,12,139,1.38f,cyan);
         EditorStyle.box(g,10,48,r-14,395,EditorStyle.PANEL,EditorStyle.LINE);EditorStyle.box(g,r+4,48,w-r-14,395,EditorStyle.PANEL,EditorStyle.LINE);
         label(g,"性能与施工模式",r+17,65,text);g.fill(r+16,93,w-22,94,EditorStyle.LINE);

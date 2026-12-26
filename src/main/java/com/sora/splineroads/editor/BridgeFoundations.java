@@ -401,17 +401,21 @@ final class BridgeFoundations {
     static boolean fitsParts(LevelReader level,Function<BlockPos,BlockState> blocks,List<RoadFixtures.Part> parts,
                              DeckClipIndex obstacles,boolean mayCut,java.util.function.Predicate<BlockState> allowed){
         var pos=new BlockPos.MutableBlockPos();var local=new ArrayList<RoadEnvelope.Deck>();
+        boolean force=ForceBuild.enabled();
         for(var part:parts)for(var face:part.collision()){
-            local.clear();obstacles.collect(face.a(),face.b(),face.c(),face.c(),local);var solid=face.asPier();
-            for(var other:local)if(RoadEnvelope.check(solid,other)!=null)return false;
+            if(!force){
+                local.clear();obstacles.collect(face.a(),face.b(),face.c(),face.c(),local);var solid=face.asPier();
+                for(var other:local)if(RoadEnvelope.check(solid,other)!=null)return false;
+            }
             var cells=new HashSet<Footprint.Cell>();Footprint.visit(new Footprint.Triangle(face.a(),face.b(),face.c()),cells,16384);
             for(var cell:cells){
                 var h=face.heights(cell.x(),cell.z(),cell.x()+1,cell.z()+1);if(h==null)continue;
                 for(int y=(int)Math.floor(h[0]-face.thickness()+1e-7);y<(int)Math.ceil(h[1]-1e-7);y++){
                     pos.set(cell.x(),y,cell.z());if(!level.getWorldBorder().isWithinBounds(pos))return false;
+                    if(force&&level.isOutsideBuildHeight(pos))return false;
                     if(!level.hasChunkAt(pos))throw new BuildWorkload.NeedsChunks(pos);
                     var state=blocks.apply(pos);
-                    if(!allowed.test(state)||state.is(Blocks.BEDROCK)||!mayCut&&!state.getCollisionShape(level,pos).isEmpty())return false;
+                    if(!force&&(!allowed.test(state)||state.is(Blocks.BEDROCK)||!mayCut&&!state.getCollisionShape(level,pos).isEmpty()))return false;
                 }
             }
         }
@@ -468,7 +472,10 @@ final class BridgeFoundations {
             int y=(int)Math.round(p.y())-1;
             for(var cell:foundationCells(p,half*2,pier.rightX(),pier.rightZ())){
                     var pos=new BlockPos(cell.x(),y,cell.z());
-                    if(!level.hasChunkAt(pos)||!finalBlocks.getOrDefault(pos,com.sora.splineroads.RoadCollisionBlocks.terrain(level,pos)).isFaceSturdy(level,pos,Direction.UP))
+                    // Earthwork in this transaction may itself open a crossing
+                    // through the bearing. Never excuse a changed external block.
+                    if(!level.hasChunkAt(pos)||!(ForceBuild.enabled()&&finalBlocks.containsKey(pos))
+                            &&!finalBlocks.getOrDefault(pos,com.sora.splineroads.RoadCollisionBlocks.terrain(level,pos)).isFaceSturdy(level,pos,Direction.UP))
                         throw new IllegalStateException("桥墩基础已变化，请重新预览："+pos.toShortString());
                 }
             }

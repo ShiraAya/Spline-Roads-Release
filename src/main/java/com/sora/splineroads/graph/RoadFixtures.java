@@ -6,11 +6,14 @@ import java.util.*;
 public final class RoadFixtures {
     public enum Surface {
         PAINT, METAL, CONCRETE, GLASS, SOIL, LEAVES, LAMP, OAK_LOG, BIRCH_LOG, SPRUCE_LOG, CHERRY_LOG,
-        OAK_LEAVES, BIRCH_LEAVES, SPRUCE_LEAVES, CHERRY_LEAVES, ROAD_MARKING, SIGN_BOARD, SIGN_METAL, ROAD_PAVEMENT, TOLL_BEACON, TOLL_STRUCTURE;
+        OAK_LEAVES, BIRCH_LEAVES, SPRUCE_LEAVES, CHERRY_LEAVES, ROAD_MARKING, SIGN_BOARD, SIGN_METAL, ROAD_PAVEMENT, TOLL_BEACON, TOLL_STRUCTURE, PIER;
         public final String formMaterial="splineroads:fixture/"+name().toLowerCase(Locale.ROOT);
     }
     /** Survey coordinates shared by consecutive lining panels. Faces 0/2 close the ends of a run. */
-    public record Lining(double from,double to,double left,double right,boolean startCap,boolean endCap,boolean inset){
+    public record Lining(double from,double to,double left,double right,boolean startCap,boolean endCap,boolean inset,boolean roadWall){
+        public Lining(double from,double to,double left,double right,boolean startCap,boolean endCap,boolean inset){
+            this(from,to,left,right,startCap,endCap,inset,false);
+        }
         public Lining(double from,double to,double left,double right,boolean startCap,boolean endCap){
             this(from,to,left,right,startCap,endCap,false);
         }
@@ -68,8 +71,10 @@ public final class RoadFixtures {
                 return result;
             }
             var v=top();
-            var contacts=List.of(new RoadEnvelope.Deck(v.get(0),v.get(1),v.get(2),0,-1,height),new RoadEnvelope.Deck(v.get(0),v.get(2),v.get(3),0,-1,height));
-            return curbPost?contacts.stream().map(d->d.withContact(RoadEnvelope.Contact.SIGNAL_POST)).toList():contacts;
+            var contact=curbPost?RoadEnvelope.Contact.SIGNAL_POST:lining!=null&&lining.roadWall()?
+                    RoadEnvelope.Contact.RETAINING_WALL:RoadEnvelope.Contact.ORDINARY;
+            return List.of(new RoadEnvelope.Deck(v.get(0),v.get(1),v.get(2),0,-1,height,false,false,contact),
+                    new RoadEnvelope.Deck(v.get(0),v.get(2),v.get(3),0,-1,height,false,false,contact));
         }
     }
     public static Point3 offset(Point3 p,double x,double y,double z){return new Point3(p.x()+x,p.y()+y,p.z()+z);}

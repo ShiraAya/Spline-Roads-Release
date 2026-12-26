@@ -12,7 +12,7 @@ final class MetroMarkers {
     private MetroMarkers(){}
     static MetroPlan plan(Request request){
         if(request.mode()!=Mode.SINGLE||request.stops().size()!=1)
-            throw new IllegalArgumentException("未安装 MTR 时请选择单独建站");
+            throw new IllegalArgumentException("无可用 MTR 时请选择单独建站");
         var stop=request.stops().get(0);
         var site=new Site(new UUID(0,0),stop,request.length(0),request.direction());
         int angle=site.forward()==Direction.EAST?0:4;

@@ -35,7 +35,9 @@ public final class FreeRampCodec {
             var frames=new ListTag();
             for(var frame:draft.surfaceFrames()){
                 var item=new CompoundTag();item.putDouble("Station",frame.station());
-                item.putDouble("GradientX",frame.gradientX());item.putDouble("GradientZ",frame.gradientZ());frames.add(item);
+                item.putDouble("GradientX",frame.gradientX());item.putDouble("GradientZ",frame.gradientZ());
+                if(frame.jointReach()>0)item.putDouble("JointReach",frame.jointReach());
+                frames.add(item);
             }
             tag.put("SurfaceFrames",frames);
         }
@@ -61,7 +63,7 @@ public final class FreeRampCodec {
         var frames=tag.getList("SurfaceFrames",Tag.TAG_COMPOUND);
         if(frames.size()>32768)throw new IllegalArgumentException("匝道路面帧超过保存预算");
         if(!frames.isEmpty())draft=draft.withSurfaceFrames(frames.stream().map(item->{var frame=(CompoundTag)item;
-            return new FreeRampDraft.SurfaceFrame(frame.getDouble("Station"),frame.getDouble("GradientX"),frame.getDouble("GradientZ"));}).toList());
+            return new FreeRampDraft.SurfaceFrame(frame.getDouble("Station"),frame.getDouble("GradientX"),frame.getDouble("GradientZ"),frame.getDouble("JointReach"));}).toList());
         return draft;
     }
 

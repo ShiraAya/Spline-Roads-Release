@@ -163,7 +163,7 @@ public final class ClientRoadMaps {
 
       Session(UUID world) {
          this.world = world;
-         Path path = Minecraft.getInstance().gameDirectory.toPath().resolve("splineroads-cache/v6").resolve(world.toString());
+         Path path = Minecraft.getInstance().gameDirectory.toPath().resolve("splineroads-cache/v7").resolve(world.toString());
          this.scene = new RoadMapSampling.Scene(ClientRoadMaps.level, path);
          RoadMapSampling.current = this.scene;
       }

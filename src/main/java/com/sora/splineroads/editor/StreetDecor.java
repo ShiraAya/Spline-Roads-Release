@@ -46,7 +46,10 @@ public final class StreetDecor {
     private final FacilityCollision modelCollision;
     public String label(){return kind==Kind.CUSTOM?(model==null?"缺失的自定义设施":model.name):kind.label;}
     public static StreetDecor custom(UUID id,UUID owner,Point3 at,int rotation,String key){
-        return new StreetDecor(id,owner,Kind.CUSTOM,at,rotation,id!=null,"",false,at.y(),false,"",null,key);
+        return custom(id,owner,at,rotation,key,false);
+    }
+    static StreetDecor custom(UUID id,UUID owner,Point3 at,int rotation,String key,boolean forced){
+        return new StreetDecor(id,owner,Kind.CUSTOM,at,rotation,id!=null,"",false,at.y(),false,"",null,key,null,forced);
     }
     public StreetDecor previewAt(Point3 at,int rotation){
         if(gate!=null)return gate(null,null,at,rotation,gate.open,-1,gate.mode,gate.travel);
@@ -56,6 +59,7 @@ public final class StreetDecor {
     private final List<AABB> selection=new ArrayList<>();
     public final String material,support;
     public final boolean paid,manual;
+    final boolean forced;
     public final double supportY;
     private final List<Part> parts=new ArrayList<>();
     private final List<VoxelShape> solids=new ArrayList<>();
@@ -73,7 +77,10 @@ public final class StreetDecor {
         return block(id,owner,foot,rotation,material,paid,supportY,manual,support,null);
     }
     public static StreetDecor block(UUID id,UUID owner,Point3 foot,int rotation,String material,boolean paid,double supportY,boolean manual,String support,DecorBlockSnapshot snapshot){
-        return new StreetDecor(id,owner,Kind.SURFACE_BLOCK,foot,rotation,id!=null,material,paid,supportY,manual,support,snapshot);
+        return block(id,owner,foot,rotation,material,paid,supportY,manual,support,snapshot,false);
+    }
+    static StreetDecor block(UUID id,UUID owner,Point3 foot,int rotation,String material,boolean paid,double supportY,boolean manual,String support,DecorBlockSnapshot snapshot,boolean forced){
+        return new StreetDecor(id,owner,Kind.SURFACE_BLOCK,foot,rotation,id!=null,material,paid,supportY,manual,support,snapshot,"",null,forced);
     }
     private StreetDecor(UUID id,UUID owner,Kind kind,Point3 foot,int rotation,boolean buildContacts,String material,boolean paid,double supportY,boolean manual,String support,DecorBlockSnapshot snapshot){
         this(id,owner,kind,foot,rotation,buildContacts,material,paid,supportY,manual,support,snapshot,"");
@@ -83,6 +90,10 @@ public final class StreetDecor {
                 kind==Kind.BOOM_GATE?new BoomGate(foot,rotation,false,-1):null);
     }
     private StreetDecor(UUID id,UUID owner,Kind kind,Point3 foot,int rotation,boolean buildContacts,String material,boolean paid,double supportY,boolean manual,String support,DecorBlockSnapshot snapshot,String modelId,BoomGate gate){
+        this(id,owner,kind,foot,rotation,buildContacts,material,paid,supportY,manual,support,snapshot,modelId,gate,false);
+    }
+    private StreetDecor(UUID id,UUID owner,Kind kind,Point3 foot,int rotation,boolean buildContacts,String material,boolean paid,double supportY,boolean manual,String support,DecorBlockSnapshot snapshot,String modelId,BoomGate gate,boolean forced){
+        this.forced=forced;
         this.gate=gate;
         this.modelId=modelId;
         this.model=kind==Kind.CUSTOM?FacilityCatalog.current().byId().get(modelId):null;

@@ -31,6 +31,7 @@ public final class ContinuationPort {
         return lanes;
     }
     public boolean available(LaneTapers.Lane lane){
+        if (ForceBuild.enabled()) return true;
         if(occupied==null)occupied=reserved();
         return !occupied.contains(lane.id());
     }

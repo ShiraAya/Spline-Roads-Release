@@ -41,7 +41,7 @@ final class MetroBearings {
 
       for (MetroPlan.Span span : plan.spans()) {
          if (span.kind() == MetroPlan.Kind.PLATFORM && span.track() == 1) {
-            this.platforms.put(MetroRails.rail(span).getHexId(), plan.request().stops().get(span.station()));
+            this.platforms.put(MetroRails.railId(span), plan.request().stops().get(span.station()));
          }
       }
 
@@ -367,7 +367,7 @@ final class MetroBearings {
          adjusted.add(road);
       }
 
-      if (worst != null) {
+      if (worst != null && !com.sora.splineroads.graph.ForceBuild.enabled()) {
          Point3 atx = worst.at();
          String msg = worst.available() <= 0.0
             ? "区间路基与 SR 道路重叠，请调整轨道高差或走向"

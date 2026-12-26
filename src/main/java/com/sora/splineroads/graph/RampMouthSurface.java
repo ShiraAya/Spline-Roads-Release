@@ -40,8 +40,12 @@ public final class RampMouthSurface {
      * probes, so even a short gap ends the mouth. A different level of a looping
      * host cannot extend this contact merely by covering the same XZ position. */
     private static double leave(RoadRibbon path,double width,boolean forward,List<RoadEnvelope.Deck> surface){
+        return leave(path,RoadEnvelope.decks(path,width,0),forward,surface);
+    }
+    private static double leave(RoadRibbon path,List<RoadEnvelope.Deck> faces,boolean forward,List<RoadEnvelope.Deck> surface){
         var rows=path.stations();var index=new DeckClipIndex(surface);var local=new ArrayList<RoadEnvelope.Deck>();var ranges=new ArrayList<double[]>();
-        for(var face:RoadEnvelope.decks(path,width,0)){
+        for(var face:faces){
+            if(face.strip()<1||face.strip()>=rows.size())continue;
             if(Math.abs(face.area())<1e-12)continue;
             var a=rows.get(face.strip()-1);var b=rows.get(face.strip());
             local.clear();index.collect(face.a(),face.b(),face.c(),face.c(),local);
@@ -300,7 +304,22 @@ public final class RampMouthSurface {
             Function<RoadGraph.Segment,List<RoadEnvelope.Deck>> surfaces){
         if(!eligible(road))return faces;
         var grades=new ArrayList<Grade>();
-        for(boolean start:new boolean[]{true,false}){var g=grade(origin(road,start,near),road,near,ribbons,surfaces);if(g!=null)grades.add(g);}
+        // apply() subdivides a curved mouth and interpolates the section
+        // normals. Its final deck triangles therefore do not have exactly
+        // the same contact station as the planning ribbon. Clip a free ramp
+        // on the actual faces, still ending at the first gap from its socket.
+        boolean free=road.edge().freeRamp()!=null;
+        Function<RoadGraph.Segment,RoadRibbon> fitted=free?
+                part->part.edge().id().equals(road.edge().id())?path:ribbons.apply(part):ribbons;
+        for(boolean start:new boolean[]{true,false}){
+            var g=grade(origin(road,start,near),road,near,fitted,surfaces);
+            if(g==null)continue;
+            if(free&&g.leave()>=g.prefix()){
+                double local=leave(path,faces,g.forward(),g.surface());
+                g=new Grade(g.surface(),g.prefix()+local,g.prefix(),g.forward());
+            }
+            grades.add(g);
+        }
         if(grades.isEmpty())return faces;
         var rows=path.stations();double full=road.ribbon().length();var result=new ArrayList<RoadEnvelope.Deck>();boolean changed=false;
         var indexes=new IdentityHashMap<Grade,DeckClipIndex>();for(var g:grades)indexes.put(g,new DeckClipIndex(g.surface()));

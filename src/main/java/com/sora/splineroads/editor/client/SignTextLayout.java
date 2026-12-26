@@ -15,17 +15,31 @@ final class SignTextLayout {
     record Label(FormattedCharSequence glyphs,int width,int lineHeight,float inkWidth,float inkHeight,float x,float y){
         Label(FormattedCharSequence glyphs,int width,int lineHeight){this(glyphs,width,lineHeight,width,lineHeight,-width/2f,-lineHeight/2f);}
     }
+    // The optimized font path can batch all four vertices into one push.
+    // Only link the optional implementation when this renderer actually
+    // supplies the writer contract. Vanilla uses the scalar sink.
+    private static final boolean PACKED = packedVertices();
+    private static boolean packedVertices(){
+        try {
+            Class<?> writer=Class.forName("net.caffeinemc.mods.sodium.api.vertex.buffer.VertexBufferWriter",
+                    false,SignTextLayout.class.getClassLoader());
+            return writer.isAssignableFrom(com.mojang.blaze3d.vertex.BufferBuilder.class);
+        } catch (ClassNotFoundException | LinkageError absent) {
+            return false;
+        }
+    }
+
     // Measure the exact baked quads, including font fallbacks, kerning/advance,
     // overhangs and descenders. This runs once per cached legend, never per frame.
     static Label measure(Font font,FormattedCharSequence glyphs){
-        var ink=new Bounds();
+        var ink=PACKED?PackedSignBounds.create():new Bounds();
         font.drawInBatch(glyphs,0,0,-1,false,new Matrix4f(),type->ink,Font.DisplayMode.NORMAL,0,0);
         int width=font.width(glyphs),height=font.lineHeight;
         if(ink.left>=ink.right||ink.top>=ink.bottom)return new Label(glyphs,width,height);
         return new Label(glyphs,width,height,(float)(ink.right-ink.left),Math.max(height,(float)(ink.bottom-ink.top)),
                 (float)(-.5*(ink.left+ink.right)),(float)(-.5*(ink.top+ink.bottom)));
     }
-    static final class Bounds implements VertexConsumer {
+    static class Bounds implements VertexConsumer {
         double left=Double.POSITIVE_INFINITY,right=-left,top=left,bottom=-left;
         public VertexConsumer vertex(double x,double y,double z){
             left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);

@@ -500,12 +500,15 @@ public final class RampRouting {
             if(departure!=null)departure=departure.attachedTo(footprint,half*2,a);
             if(arrival!=null)arrival=arrival.attachedTo(footprint,half*2,b);
         }
+        // During forced placement pin just the real contacts and authored
+        // controls. A host can occupy the entire interior of the ramp.
+        boolean forced=ForceBuild.enabled();
         int lead=0,tail=n;
-        while(departure!=null&&lead<n&&departure.touches(footprint.stations().get(lead+1),half))lead++;
-        while(arrival!=null&&tail>0&&arrival.touches(footprint.stations().get(tail-1),half))tail--;
+        while(!forced&&departure!=null&&lead<n&&departure.touches(footprint.stations().get(lead+1),half))lead++;
+        while(!forced&&arrival!=null&&tail>0&&arrival.touches(footprint.stations().get(tail-1),half))tail--;
         if(lead>=tail)throw new ShortApproach(points.get((lead+tail)/2),Double.POSITIVE_INFINITY,"两端接入区重叠，请移远车道接点");
         // A slope must start at a cross section that has already cleared the host pavement.
-        if(!edited&&tail-lead>2){if(departure!=null)lead++;if(arrival!=null)tail--;}
+        if(!forced&&!edited&&tail-lead>2){if(departure!=null)lead++;if(arrival!=null)tail--;}
         if(departure!=null)for(int i=0;i<=lead;i++)y[i]=departure.floor(points.get(i));
         if(arrival!=null)for(int i=tail;i<=n;i++)y[i]=arrival.floor(points.get(i));
         y[0]=a.y();y[n]=b.y();
@@ -547,7 +550,7 @@ public final class RampRouting {
                 }
             }
         }
-        if(edited&&tail-lead>2){
+        if(!forced&&edited&&tail-lead>2){
             // A changed height needs the same fully cleared cross-section as an
             // automatic fit. Keep the unpadded mouth only for exact subdivision.
             anchors.remove(lead);anchors.remove(tail);
@@ -565,7 +568,7 @@ public final class RampRouting {
             locked=y.clone();
         }
         if(space!=null)y=RampClearance.solve(draft,points,footprint,d,y,lead,tail,anchors,authored,from,to,space,required);
-        else {
+        else if(!forced) {
         // Clearance remains mandatory. The usual 15% grade is a shaping preference,
         // so a short but otherwise valid connection is allowed to use a steeper ramp.
         double grade=Math.max(SUGGESTED_GRADE,Math.abs(y[tail]-y[lead])/(d[tail]-d[lead]));
@@ -701,6 +704,7 @@ public final class RampRouting {
     }
     private static void verifyOutput(List<RoadGraph.Segment> route,List<UUID> mouths,Map<ContactSource,Obstacle> contacts,Map<UUID,List<RoadEnvelope.Deck>> transfers,
                                      Map<RoadEnvelope.Deck,MouthPatch> localMouths){
+        if (ForceBuild.enabled()) return;
         var clipped=new LinkedHashMap<RoadEnvelope.Deck,List<Obstacle>>();
         for(var obstacle:contacts.values()){
             var masks=obstacle.pavement()==null?null:transfers.get(obstacle.pavement());

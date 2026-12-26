@@ -17,6 +17,7 @@ import net.minecraft.world.level.block.state.BlockState;
 
 final class TerrainResurvey {
    static boolean compatible(GraphStorage store, ConstructionJobs.Job job, EditHistory.Change planned, EditHistory.Change actual) {
+      if (planned.forced() != actual.forced()) return false;
       if (!job.historyRecorded && job.phase == ConstructionJobs.Phase.BUILD) {
          // A staged ramp or a join has an edit request, just like a direct
          // edit. Permit a fresh, equivalent survey, never rewrite history.
@@ -49,7 +50,7 @@ final class TerrainResurvey {
    }
 
    static boolean refreshable(EditHistory.Change planned, EditHistory.Change actual) {
-      return planned.id().equals(actual.id()) && planned.before().equals(actual.before())
+      return planned.forced()==actual.forced() && planned.id().equals(actual.id()) && planned.before().equals(actual.before())
          && planned.after().equals(actual.after()) && planned.previous().equals(actual.previous())
          && planned.shared().equals(actual.shared()) && planned.retained().equals(actual.retained())
          && java.util.Objects.equals(planned.decoration(), actual.decoration())

@@ -7,8 +7,9 @@ import java.util.*;
  * actual motor strips separately, including across generated curve cuts. */
 final class ContinuationMouth {
     private static final double LIMIT=TerminalSpec.DEFAULT_GUARD;
-    private record End(double meter,RoadRibbon ribbon,List<RoadEnvelope.Deck> motors){
-        boolean local(int strip,List<Point3> polygon){
+    private record End(double meter,RoadRibbon ribbon,List<RoadEnvelope.Deck> motors,double reach){
+        boolean near(double limit){return meter>=-limit&&meter<=ribbon.length()+limit;}
+        boolean local(int strip,List<Point3> polygon,double limit){
             var rows=ribbon.stations();
             if(strip<1||strip>=rows.size())return false;
             var a=rows.get(strip-1);var b=rows.get(strip);
@@ -17,7 +18,7 @@ final class ContinuationMouth {
             for(var p:polygon){
                 var v=p.sub(a.center());
                 double t=Math.max(0,Math.min(1,(v.x()*d.x()+v.z()*d.z())/norm));
-                if(Math.abs(a.length()+(b.length()-a.length())*t-meter)>LIMIT)return false;
+                if(Math.abs(a.length()+(b.length()-a.length())*t-meter)>limit)return false;
             }
             return true;
         }
@@ -36,7 +37,7 @@ final class ContinuationMouth {
         var frames=draft.surfaceFrames();
         if(frames.isEmpty())return null;
         double meter=(terminal==draft.startTerminal()?0:frames.get(frames.size()-1).station())-phase;
-        if(meter < -LIMIT||meter>ribbon.length()+LIMIT)return null;
+        double reach=frames.get(terminal==draft.startTerminal()?0:frames.size()-1).jointReach();
         for(var band:profile.bands()){
             if(band.kind()!=CrossSection.Kind.SHOULDER&&band.kind()!=CrossSection.Kind.MOTOR&&band.kind()!=CrossSection.Kind.BUS)return null;
         }
@@ -45,7 +46,7 @@ final class ContinuationMouth {
         var last=lanes.get(lanes.size()-1);double high=last.center()+last.width()/2;
         // Broad emergency lanes remain protected like the motor pavement.
         double half=profile.width()/2;
-        return new End(meter,ribbon,RoadEnvelope.strip(ribbon,Math.min(low,.5-half),Math.max(high,half-.5),0,0));
+        return new End(meter,ribbon,RoadEnvelope.strip(ribbon,Math.min(low,.5-half),Math.max(high,half-.5),0,0),reach);
     }
     static ContinuationMouth between(RoadGraph.Segment a,RoadGraph.Segment b,RoadRibbon path,RoadRibbon other){
         var draft=a.edge().freeRamp();var peer=b.edge().freeRamp();
@@ -59,12 +60,16 @@ final class ContinuationMouth {
             if(!pair(one,two))continue;
             var first=end(a,one,path,phase,profile);
             var second=end(b,two,other,peer.edge().paintPhase(),peer.edge().profile());
-            if(first!=null&&second!=null)return new ContinuationMouth(first,second);
+            if(first!=null&&second!=null){
+                double range=Math.max(LIMIT,Math.max(first.reach(),second.reach()));
+                if(first.near(range)&&second.near(range))return new ContinuationMouth(first,second);
+            }
         }
         return null;
     }
     boolean allows(RoadEnvelope.Deck left,RoadEnvelope.Deck right,List<Point3> overlap){
-        if(!a.local(left.strip(),overlap)||!b.local(right.strip(),overlap)||!RoadEnvelope.coplanarOverlap(left,right))return false;
+        double limit=Math.max(LIMIT,Math.max(a.reach(),b.reach()));
+        if(!a.local(left.strip(),overlap,limit)||!b.local(right.strip(),overlap,limit)||!RoadEnvelope.coplanarOverlap(left,right))return false;
         int i=(left.strip()-1)*2,j=(right.strip()-1)*2;
         for(int x=i;x<i+2;x++)for(int y=j;y<j+2;y++)
             if(RoadEnvelope.hasArea(RoadEnvelope.overlap(a.motors().get(x),b.motors().get(y))))return false;

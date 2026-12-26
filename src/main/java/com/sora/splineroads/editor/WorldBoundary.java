@@ -113,6 +113,15 @@ final class WorldBoundary {
             }
          )
          .orElse(null);
+      boolean roadWalls = false;
+      if (!lining.spans().isEmpty()) {
+         for (RoadFixtures.Part part : fixtures) {
+            if (part.lining() != null && part.lining().roadWall()) {
+               roadWalls = true;
+               break;
+            }
+         }
+      }
       ArrayList<BoundaryMesh.Face> faces = new ArrayList<>(
          BoundaryMesh.generate(
             ribbon,
@@ -127,18 +136,25 @@ final class WorldBoundary {
             lining,
             outsideLeft.kind() == CrossSection.Kind.WALK,
             outsideRight.kind() == CrossSection.Kind.WALK,
-            direct || piece != null && piece.diamondRamp()
+            direct || piece != null && piece.diamondRamp(),
+            roadWalls ? outsideLeft.material() : null,
+            roadWalls ? outsideRight.material() : null
          )
       );
       if (openStart || openEnd) {
          for (boolean start : new boolean[]{true, false}) {
             if (start ? openStart : openEnd) {
                double at = start ? 0.0 : ribbon.length();
-               if (left.at(at).mode() == BoundaryMesh.Mode.AUTO && right.at(at).mode() == BoundaryMesh.Mode.AUTO) {
+               if (left.at(at).mode() == BoundaryMesh.Mode.AUTO && right.at(at).mode() == BoundaryMesh.Mode.AUTO
+                     && (!roadWalls || left.at(at).reach() > 0 && right.at(at).reach() > 0)) {
                   faces.addAll(BoundaryMesh.exposedEnd(ribbon, profile.width(), start, lining, survey, neighbors));
                }
             }
          }
+      }
+
+      if (roadWalls) {
+         BoundaryMesh.wallEnds(faces, ribbon, profile.width(), fixtures, left, right, survey, neighbors, openStart, openEnd);
       }
 
       HashMap<WorldBoundary.CoverColumn, Optional<TunnelRoofContact.Cover>> covers = new HashMap<>();

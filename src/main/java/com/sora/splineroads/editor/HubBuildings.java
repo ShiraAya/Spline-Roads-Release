@@ -133,13 +133,7 @@ public abstract class HubBuildings {
    }
 
    static boolean markers() {
-      if (!net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("mtr")) {
-         return true;
-      } else if (!MetroBridge.available()) {
-         throw new IllegalArgumentException("高铁站铺轨需要 MTR 4.0.5（Fabric 1.20.1）");
-      } else {
-         return false;
-      }
+      return !MetroBridge.available();
    }
 
    public static MetroPlan rails(StreetZone.Lot lot) {

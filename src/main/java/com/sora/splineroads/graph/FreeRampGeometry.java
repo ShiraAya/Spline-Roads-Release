@@ -173,6 +173,11 @@ public final class FreeRampGeometry {
                 int direction=(atEnd?1:-1)*(starts?1:-1);
                 tangent=unitXZ(host.curve().tangent(atEnd?1:0)).mul(direction);
                 var path=host.ribbon();double meter=atEnd?path.length():0;var row=path.station(meter);
+                // The end cap of an unsplit curved host follows its rendered
+                // chord, which can differ from the analytic endpoint tangent.
+                // Use that same lateral frame for both the socket and the new
+                // motor pavement; do not open a sliver between adjacent lanes.
+                tangent=new Point3(row.rightZ()*direction,tangent.y(),-row.rightX()*direction);
                 var flow=atEnd==departure?CrossSection.Flow.FORWARD:CrossSection.Flow.REVERSE;
                 var candidates=port.lanes().stream().filter(l->l.flow()==flow).toList();
                 if(candidates.isEmpty())throw new IllegalArgumentException("该开放端口没有此方向的车道，请切换匝道行车方向或选择另一端");
@@ -258,6 +263,7 @@ public final class FreeRampGeometry {
     }
     private static boolean matches(TerminalSpec spec,RoadGraph.Edge edge){return edge.id().equals(spec.hostRoadId())||spec.hostAlignmentId()!=null&&edge.alignment().equals(spec.hostAlignmentId());}
     private static int outerSide(CrossSection profile,LaneTapers.Lane selected){
+        if(Roundabouts.ring(profile))return Roundabouts.left(profile)?-1:1;
         var slots=LaneTapers.lanes(profile);double same=slots.stream().filter(l->l.flow()==selected.flow()).mapToDouble(LaneTapers.Lane::center).average().orElse(selected.center());
         var other=slots.stream().filter(l->l.flow()!=selected.flow()).mapToDouble(LaneTapers.Lane::center).average();
         return other.isPresent()&&Math.abs(same-other.getAsDouble())>EPS?(same>other.getAsDouble()?1:-1):(selected.flow()==CrossSection.Flow.FORWARD?1:-1);
@@ -289,21 +295,178 @@ public final class FreeRampGeometry {
         double t(double s){s=clamp(s-from,0,length);int at=Arrays.binarySearch(ms,s);if(at>=0)return ts[at];int hi=-at-1,lo=hi-1;if(hi>=ms.length)return 1;return ts[lo]+(ts[hi]-ts[lo])*(s-ms[lo])/Math.max(EPS,ms[hi]-ms[lo]);}
         double s(double t){int at=Arrays.binarySearch(ts,t);if(at>=0)return from+ms[at];int hi=-at-1,lo=hi-1;if(hi>=ts.length)return from+length;return from+ms[lo]+(ms[hi]-ms[lo])*(t-ts[lo])/(ts[hi]-ts[lo]);}
     }
+    /** Older continuations can already leave the host plane within a few
+     * metres. Fit two tangent circular arcs on the new branch only. The
+     * outside of the first arc must clear the neighbour before its grade
+     * break. Never move an authored point or accept a folded inner edge. */
+    private record Fan(Point3 corner,Point3 exit,Point3 tangent,double handle){}
+    private static Fan separate(Surface surface,Point3 next,Collection<RoadGraph.Segment> peers,double reach){
+        var end=surface.terminal;
+        if(reach<=0||end.spec().snapNodeId()==null||surface.fixedGradient==null)return null;
+        Point3 p=flat(end.position()),dir=flat(unitXZ(end.tangent())).mul(surface.beginning?1:-1);
+        var right=dir.left();
+        double run=dotXZ(next.sub(p),dir);
+        if(run<=0)return null;
+        var visited=new HashSet<UUID>();
+        for(var peer:peers){
+            var other=peer.edge().freeRamp();
+            if(!ContinuationMouth.at(end.spec(),0,other)||!visited.add(other.alignmentId()))continue;
+            double start=Double.POSITIVE_INFINITY,grade=Double.POSITIVE_INFINITY,offset=0;
+            for(var part:peers){
+                if(!part.edge().alignment().equals(other.alignmentId()))continue;
+                var rows=part.ribbon().stations();
+                for(int i=0;i<rows.size();i++){
+                    var q=rows.get(i).center();double forward=dotXZ(q.sub(p),dir);
+                    if(Math.abs(forward)<start){start=Math.abs(forward);offset=dotXZ(p.sub(q),right);}
+                    if(i==0)continue;
+                    var r=rows.get(i-1).center();
+                    double at=Math.min(forward,dotXZ(r.sub(p),dir));
+                    if(at>=-EPS&&at<reach&&(Math.abs(q.y()-surface.y(q))>1e-5||Math.abs(r.y()-surface.y(r))>1e-5))
+                        grade=Math.min(grade,at);
+                }
+            }
+            double gap=surface.half+other.profile().width()/2-Math.abs(offset);
+            if(start>.01||!Double.isFinite(grade)||grade<=EPS||gap<=EPS||gap>1+EPS)continue;
+            double sign=Math.signum(offset),d=gap+.035;
+            if(sign*dotXZ(next.sub(p),right)<d)continue;
+            double span=grade-.02;
+            double radius=(span*span+d*d)/(2*d)-surface.half;
+            if(radius<=surface.half+.25)continue;
+            double theta=2*Math.atan2(d,span);
+            var step=dir.mul(radius*Math.sin(theta)).add(right.mul(sign*radius*(1-Math.cos(theta))));
+            if(dotXZ(step,dir)*3>=run)continue;
+            var turn=dir.mul(Math.cos(theta)).add(right.mul(sign*Math.sin(theta)));
+            return new Fan(p.add(step),p.add(step.mul(2)),turn.mul(surface.beginning?1:-1),4*radius*Math.tan(theta/4)/3);
+        }
+        return null;
+    }
+
+    /**
+     * The first real waypoint can be straight ahead, or even on the other
+     * side of the neighbour. In either case the two paved edges must have
+     * separated before either leaves the port plane. Test a tangent S offset
+     * in the socket's frame. Its control points are temporary, never edits to
+     * the user's points. The later crossing, if any, is surveyed afresh.
+     */
+    private static List<Fan> offsets(Surface surface,Point3 next,Collection<RoadGraph.Segment> peers,double reach){
+        var end=surface.terminal;
+        if(reach<=EPS||end.spec().snapNodeId()==null)return List.of();
+        var p=flat(end.position());
+        var dir=flat(unitXZ(end.tangent())).mul(surface.beginning?1:-1);
+        var normal=dir.left();
+        double run=dotXZ(next.sub(p),dir);
+        if(run<=EPS)return List.of();
+        var result=new LinkedHashSet<Fan>();
+        var seen=new HashSet<UUID>();
+        for(var peer:peers){
+            var sibling=peer.edge().freeRamp();
+            if(!ContinuationMouth.at(end.spec(),0,sibling)||!seen.add(sibling.alignmentId()))continue;
+            // Use the actual socket, never the projection of a loop that comes back later.
+            boolean reverse=Objects.equals(end.spec().snapNodeId(),sibling.endTerminal().snapNodeId());
+            double length=sibling.surfaceFrames().isEmpty()?0:sibling.surfaceFrames().get(sibling.surfaceFrames().size()-1).station();
+            var parts=peers.stream().filter(s->s.edge().alignment().equals(sibling.alignmentId()))
+                    .sorted(Comparator.comparingDouble(s->s.edge().paintPhase())).toList();
+            var port=parts.get(reverse?parts.size()-1:0);
+            var ribbon=port.ribbon();
+            double at=(reverse?length:0)-port.edge().paintPhase();
+            if(at<-.05||at>ribbon.length()+.05)continue;
+            var socket=ribbon.station(clamp(at,0,ribbon.length())).center();
+            double side=dotXZ(p.sub(socket),normal);
+            if(Math.abs(side)<EPS)continue;
+            double half=surface.half+sibling.profile().width()/2;
+            double away=Math.signum(side),gap=half-Math.abs(side);
+            double span=Math.min(run*.44,Math.max(TerminalSpec.DEFAULT_GUARD*2,half*4));
+            // Measure the grade break and the inside sweep of the adjoining
+            // ribbon across edge splits. A curved neighbour can close the gap
+            // even on flat ground. The final fitted triangles are authoritative.
+            double drift=0;
+            for(var part:parts){
+                var rows=part.ribbon().stations();
+                for(int i=1;i<rows.size();i++){
+                    var a=rows.get(i-1);var b=rows.get(i);
+                    double s=part.edge().paintPhase()+(reverse?b:a).length();
+                    if((reverse?length-s:s)>Math.min(reach+half,run))continue;
+                    var u=a.center();var v=b.center();
+                    double near=Math.min(dotXZ(u.sub(p),dir),dotXZ(v.sub(p),dir));
+                    if(near>=-EPS&&(Math.abs(u.y()-surface.y(u))>1e-5||Math.abs(v.y()-surface.y(v))>1e-5))
+                        span=Math.min(span,near-.15);
+                    for(var q:List.of(u,v)){
+                        double x=dotXZ(q.sub(p),dir);
+                        if(x>=0&&x<run*.8)drift=Math.max(drift,away*dotXZ(q.sub(socket),normal));
+                    }
+                }
+            }
+            if(span<=EPS)continue;
+            double base=Math.max(0,gap)+.08;
+            for(double move:new double[]{base,base+drift,base+drift+surface.half,base+drift+surface.half*2}){
+                if(move>=span)continue;
+                // For a symmetric pair of circular arcs spanning L by h,
+                // the corner is at (L/2,h/2) and R=(L²+h²)/(4h).
+                double radius=(span*span+move*move)/(4*move);
+                if(radius<=surface.half+.25)continue;
+                double angle=2*Math.atan2(move,span);
+                var delta=dir.mul(span).add(normal.mul(away*move));
+                var turn=dir.mul(Math.cos(angle)).add(normal.mul(away*Math.sin(angle)));
+                result.add(new Fan(p.add(delta.mul(.5)),p.add(delta),turn.mul(surface.beginning?1:-1),4*radius*Math.tan(angle/4)/3));
+            }
+            // Where the user's next point is on the far side, an early return
+            // would cross in the guard itself. A longer free curve gives both
+            // elevation branches room to reach clearance before crossing.
+            double lead=Math.min(run*.365,3*TerminalSpec.DEFAULT_GUARD);
+            for(double k:new double[]{1.2,2,3.2,4}){
+                double shift=half*k;
+                if(shift<=lead*.6)result.add(new Fan(null,p.add(dir.mul(lead)).add(normal.mul(away*shift)),null,0));
+            }
+        }
+        return List.copyOf(result);
+    }
+    private static double maximumGrade(List<RoadCurve> curves){
+        double grade=0;
+        for(var c:curves)for(int i=0;i<=16;i++){
+            var t=c.tangent(i/16.);
+            grade=Math.max(grade,Math.abs(t.y())/Math.max(EPS,horizontalLength(t)));
+        }
+        return grade;
+    }
     private static final class Horizontal {
         final List<Arc> arcs=new ArrayList<>();final List<Double> waypointMeters=new ArrayList<>();double length;
         Horizontal(List<Point3> points,List<Double> tension,Point3 firstTangent,Point3 lastTangent){this(points,tension,firstTangent,lastTangent,0,0);}
         Horizontal(List<Point3> original,List<Double> originalTension,Point3 firstTangent,Point3 lastTangent,double startLead,double endLead){
+            this(original,originalTension,firstTangent,lastTangent,startLead,endLead,false,false,null,null);
+        }
+        Horizontal(List<Point3> original,List<Double> originalTension,Point3 firstTangent,Point3 lastTangent,double startLead,double endLead,boolean fromNode,boolean toNode,Fan first,Fan last){
             var points=new ArrayList<>(original);var tension=new ArrayList<>(originalTension);var authored=new ArrayList<Integer>();
             for(int i=1;i<original.size()-1;i++)authored.add(i);
+            if(first!=null)startLead=0;
+            if(last!=null)endLead=0;
             if(startLead>0){var lead=points.get(0).add(flat(unitXZ(firstTangent)).mul(startLead));if(horizontal(lead,points.get(1))<.02)startLead=0;else{points.add(1,lead);tension.add(1,1d);for(int i=0;i<authored.size();i++)authored.set(i,authored.get(i)+1);}}
             if(endLead>0){var lead=points.get(points.size()-1).sub(flat(unitXZ(lastTangent)).mul(endLead));if(horizontal(lead,points.get(points.size()-2))<.02)endLead=0;else{points.add(points.size()-1,lead);tension.add(tension.size()-1,1d);}}
+            if(first!=null&&first.corner()==null){
+                points.add(1,first.exit());tension.add(1,1d);
+                for(int i=0;i<authored.size();i++)authored.set(i,authored.get(i)+1);
+                first=null;
+            }
+            if(last!=null&&last.corner()==null){
+                points.add(points.size()-1,last.exit());tension.add(tension.size()-1,1d);
+                last=null;
+            }
+            if(first!=null){
+                points.add(1,first.exit());points.add(1,first.corner());tension.addAll(1,List.of(1d,1d));
+                for(int i=0;i<authored.size();i++)authored.set(i,authored.get(i)+2);
+            }
+            if(last!=null){
+                points.add(points.size()-1,last.exit());points.add(points.size()-1,last.corner());
+                tension.addAll(tension.size()-1,List.of(1d,1d));
+            }
             var tangents=new ArrayList<Point3>();
             for(int i=0;i<points.size();i++){
                 Point3 v;
                 if(i==0)v=horizontalLength(firstTangent)>EPS?unitXZ(firstTangent):unitXZ(points.get(1).sub(points.get(0)));
                 else if(i==points.size()-1)v=horizontalLength(lastTangent)>EPS?unitXZ(lastTangent):unitXZ(points.get(i).sub(points.get(i-1)));
-                else if(i==1&&startLead>0)v=unitXZ(firstTangent);
-                else if(i==points.size()-2&&endLead>0)v=unitXZ(lastTangent);
+                else if(first!=null&&i<=2)v=i==1?first.tangent():unitXZ(firstTangent);
+                else if(last!=null&&i>=points.size()-3)v=i==points.size()-2?last.tangent():unitXZ(lastTangent);
+                else if(i==1&&(startLead>0||fromNode&&parallelLead(points.get(1).sub(points.get(0)),firstTangent)))v=unitXZ(firstTangent);
+                else if(i==points.size()-2&&(endLead>0||toNode&&parallelLead(points.get(i+1).sub(points.get(i)),lastTangent)))v=unitXZ(lastTangent);
                 else{
                     var a=unitXZ(points.get(i).sub(points.get(i-1)));var b=unitXZ(points.get(i+1).sub(points.get(i)));
                     v=unitXZ(a.add(b));if(horizontalLength(v)<EPS)v=unitXZ(points.get(i+1).sub(points.get(i-1)));
@@ -315,9 +478,23 @@ public final class FreeRampGeometry {
                 double distance=horizontal(points.get(i),points.get(i+1));
                 double out=Math.min(distance*.48,distance/3*tension.get(i));double in=Math.min(distance*.48,distance/3*tension.get(i+1));
                 var a=flat(points.get(i));var b=flat(points.get(i+1));
+                // The next point's outgoing heading must not pull the first
+                // Bézier handle back across the neighbouring continuation.
+                if(fromNode&&first==null&&i==0&&points.size()>2)in=fanHandle(in,b.sub(a),tangents.get(i),tangents.get(i+1));
+                if(toNode&&last==null&&i==points.size()-2&&points.size()>2)out=fanHandle(out,b.sub(a),tangents.get(i+1),tangents.get(i));
+                if(first!=null&&i<2)in=out=first.handle();
+                if(last!=null&&i>=points.size()-3)in=out=last.handle();
                 var c=new RoadCurve(a,a.add(flat(tangents.get(i)).mul(out)),b.sub(flat(tangents.get(i+1)).mul(in)),b);
                 var arc=new Arc(c,length);arcs.add(arc);length+=arc.length;if(authored.contains(i+1))waypointMeters.add(length);
             }
+        }
+        private static boolean parallelLead(Point3 chord,Point3 port){
+            return dotXZ(chord,port)>EPS&&Math.abs(dotXZ(chord,port.left()))<=EPS;
+        }
+        private static double fanHandle(double handle,Point3 chord,Point3 port,Point3 next){
+            var lateral=port.left();
+            double shift=dotXZ(chord,lateral),turn=dotXZ(next,lateral);
+            return shift*turn>EPS?Math.min(handle,.65*shift/turn):handle;
         }
         PlanSample at(double meter){
             meter=clamp(meter,0,length);Arc arc=arcs.get(arcs.size()-1);for(var a:arcs)if(meter<=a.from+a.length+EPS){arc=a;break;}
@@ -452,15 +629,23 @@ public final class FreeRampGeometry {
         // Sweep between stations as well: a narrow perpendicular road can fit entirely between two samples.
         for(int i=1;i<samples.size();i++){
             var first=samples.get(i-1);var last=samples.get(i);var ar=first.tangent.left().mul(half);var br=last.tangent.left().mul(half);
-            var al=first.point.sub(ar);var ah=first.point.add(ar);var bl=last.point.sub(br);var bh=last.point.add(br);
+            // Interpolate station through the XZ clipper's unused Y coordinate.
+            // Projecting onto the centre chord moves the corners of a curved
+            // row off their station, producing two clearance knots millimetres apart.
+            var start=new Point3(first.point.x(),first.meter,first.point.z());
+            var end=new Point3(last.point.x(),last.meter,last.point.z());
+            var al=start.sub(ar);var ah=start.add(ar);var bl=end.sub(br);var bh=end.add(br);
             nearby.clear();index.collect(al,ah,bl,bh,nearby);var events=new LinkedHashMap<UUID,double[]>();var hosts=new HashMap<UUID,RoadGraph.Segment>();
             for(var face:nearby){
                 var host=owners.get(face);var id=host.edge().id();if(present.get(i-1).contains(id)&&present.get(i).contains(id))continue;
                 for(var quad:List.of(new RoadEnvelope.Deck(al,ah,bh,0,0),new RoadEnvelope.Deck(al,bh,bl,0,0))){
                     var overlap=RoadEnvelope.overlap(quad,face);if(!RoadEnvelope.hasArea(overlap))continue;
                     double low=Double.POSITIVE_INFINITY,high=Double.NEGATIVE_INFINITY,from=Double.POSITIVE_INFINITY,to=Double.NEGATIVE_INFINITY;
-                    var direction=last.point.sub(first.point);double square=dotXZ(direction,direction);
-                    for(var p:overlap){double fraction=clamp(dotXZ(p.sub(first.point),direction)/Math.max(EPS,square),0,1);double at=first.meter+(last.meter-first.meter)*fraction;from=Math.min(from,at);to=Math.max(to,at);double y=face.yAt(p);low=Math.min(low,y);high=Math.max(high,y);}
+                    for(var p:overlap){
+                        double at=clamp(p.y(),first.meter,last.meter);
+                        from=Math.min(from,at);to=Math.max(to,at);
+                        double y=face.yAt(p);low=Math.min(low,y);high=Math.max(high,y);
+                    }
                     if(a.owns(host,(from+to)/2,ga)||b.owns(host,(from+to)/2,gb))continue;
                     double clearance=Math.max(draft.clearance(),host.edge().clearance());
                     var e=events.computeIfAbsent(id,k->new double[]{Double.POSITIVE_INFINITY,Double.NEGATIVE_INFINITY,Double.POSITIVE_INFINITY,Double.NEGATIVE_INFINITY});
@@ -476,7 +661,14 @@ public final class FreeRampGeometry {
         var result=new ArrayList<Crossing>();
         for(var list:byHost.values()){
             list.sort(Comparator.comparingDouble(Obstacle::meter));var group=new ArrayList<Obstacle>();double last=-1e9;
-            for(var o:list){if(o.meter-last>SAMPLE*2.01&&!group.isEmpty()){result.add(new Crossing(group.get(0).host,List.copyOf(group)));group.clear();}group.add(o);last=o.meter;}
+            for(var o:list){
+                if(o.meter-last>SAMPLE*2.01&&!group.isEmpty()){result.add(new Crossing(group.get(0).host,List.copyOf(group)));group.clear();}
+                if(!group.isEmpty()&&o.meter-last<=EPS){
+                    // Keep both clearance bounds at a shared survey/sweep row.
+                    var prev=group.get(group.size()-1);
+                    group.set(group.size()-1,new Obstacle(prev.meter,Math.min(prev.below,o.below),Math.max(prev.above,o.above),prev.point,prev.host));
+                }else{group.add(o);last=o.meter;}
+            }
             if(!group.isEmpty())result.add(new Crossing(group.get(0).host,List.copyOf(group)));
         }
         result.sort(Comparator.comparingDouble(c->c.points.get(0).meter));return result;
@@ -511,7 +703,198 @@ public final class FreeRampGeometry {
         return new Result(draft,a,b,curves,List.of(),0,0);
     }
 
+    /** Measure the first continuous contact with each sibling over its curve cuts.
+     * Only this connected component inherits the host plane. Later crossings
+     * on the same alignment remain normal clearance constraints. */
+    private static double joint(ResolvedTerminal end,boolean start,double total,List<Obstacle> obstacles,Map<UUID,RoadGraph.Segment> deferred){
+        if(end.spec().snapNodeId()==null)return 0;
+        var groups=new LinkedHashMap<UUID,List<Obstacle>>();
+        for(var o:obstacles){
+            var peer=o.host.edge().freeRamp();
+            if(ContinuationMouth.at(end.spec(),0,peer))groups.computeIfAbsent(peer.alignmentId(),id->new ArrayList<>()).add(o);
+        }
+        var handled=Collections.newSetFromMap(new IdentityHashMap<Obstacle,Boolean>());
+        double result=0;
+        for(var group:groups.values()){
+            group.sort(Comparator.comparingDouble(o->start?o.meter:total-o.meter));
+            double last=0;
+            for(var o:group){
+                double d=start?o.meter:total-o.meter;
+                if(d-last>SAMPLE+1e-5)break;
+                last=d;
+                deferred.put(o.host.edge().id(),o.host);
+                handled.add(o);
+                // Include the short chord between the last sample and the
+                // clipped edge. Exact fitted motor and deck checks still follow.
+                result=Math.max(result,Math.min(total,d+SAMPLE));
+            }
+        }
+        if(!handled.isEmpty())obstacles.removeIf(handled::contains);
+        return result;
+    }
+
+    // At a later crossing with a climbing continuation the extremal deck
+    // corner can change much faster than the roadway itself. Propagate its
+    // clearance requirement in both directions. Underpasses only move lower,
+    // overpasses only higher. Leave room for a zero-slope Hermite transition.
+    private static double[] crossingEnvelope(List<Obstacle> points,boolean over){
+        int n=points.size();
+        double[] y=new double[n];
+        for(int i=0;i<n;i++)y[i]=over?points.get(i).above:-points.get(i).below;
+        double grade=.145/1.5;
+        for(int i=1;i<n;i++)y[i]=Math.max(y[i],y[i-1]-grade*(points.get(i).meter-points.get(i-1).meter));
+        for(int i=n-2;i>=0;i--)y[i]=Math.max(y[i],y[i+1]-grade*(points.get(i+1).meter-points.get(i).meter));
+        return y;
+    }
+
+    /** Feasible heights at a station. Keep the gaps between the bands: taking
+     * just min/max would incorrectly connect the two sides through a deck. */
+    private record Band(double lo,double hi) {}
+    private static final class Section {
+        final double s;
+        final List<Obstacle> decks=new ArrayList<>();
+        List<Band> reachable;
+        Knot anchor;
+        Section(double s){this.s=s;}
+        void project(Section previous,double slope,double margin,FreeRampDraft draft){
+            var active=new ArrayList<Band>();
+            if(previous==null)active.add(new Band(anchor.y,anchor.y));
+            else {
+                double delta=(s-previous.s)*slope;
+                for(var b:previous.reachable){
+                    double low=b.lo-delta,high=b.hi+delta;
+                    if(!active.isEmpty()&&active.get(active.size()-1).hi>=low-EPS){
+                        var last=active.remove(active.size()-1);low=last.lo;
+                    }
+                    active.add(new Band(low,high));
+                }
+                if(anchor!=null){
+                    boolean possible=active.stream().anyMatch(b->anchor.y>=b.lo-EPS&&anchor.y<=b.hi+EPS);
+                    active.clear();if(possible)active.add(new Band(anchor.y,anchor.y));
+                }
+            }
+            for(var o:decks){
+                var left=new ArrayList<Band>();
+                double under=o.below-margin,over=o.above+margin;
+                for(var b:active){
+                    if(b.lo<=under&&draft.structure()!=RoadGraph.Structure.ELEVATED)
+                        left.add(new Band(b.lo,Math.min(b.hi,under)));
+                    if(b.hi>=over&&!draft.structure().tunnel())
+                        left.add(new Band(Math.max(b.lo,over),b.hi));
+                }
+                active=left;
+            }
+            reachable=active;
+        }
+        double nearest(double wanted,double low,double high){
+            double best=Double.NaN,cost=Double.POSITIVE_INFINITY;
+            for(var b:reachable){
+                double l=Math.max(b.lo,low),h=Math.min(b.hi,high);
+                if(l>h+EPS)continue;
+                double y=anchor==null?clamp(wanted,l,h):anchor.y;
+                if(Math.abs(y-wanted)<cost){cost=Math.abs(y-wanted);best=y;}
+            }
+            return best;
+        }
+    }
+
+    /** Solve the whole vertical corridor, including both sides of a crossing
+     * and all intervening manual controls, before inserting any automatic Y.
+     * Short cubic easing at the ends of a long grade leaves most of the
+     * distance for the actual ascent / descent. No grade check on user input. */
+    private static void fairGrade(TreeMap<Double,Knot> knots,List<Obstacle> obstacles,FreeRampDraft draft,
+                                  double from,double to){
+        if(!draft.autoElevation()||obstacles.isEmpty()||from>=to)return;
+        boolean repair=false;
+        Knot prior=null;
+        for(var k:knots.values()){
+            if(prior!=null&&(!prior.hard||!k.hard)&&Math.abs(k.y-prior.y)>.098*(k.s-prior.s)){repair=true;break;}
+            prior=k;
+        }
+        var original=new Elevation(knots.values());
+        if(!repair)for(var o:obstacles){
+            double y=original.y(o.meter);
+            if(y>o.below+.025&&y<o.above-.025){repair=true;break;}
+        }
+        if(!repair)return;
+        var hard=new TreeMap<Double,Knot>();
+        var map=new TreeMap<Double,Section>();
+        for(var k:knots.values())if(k.hard){
+            hard.put(k.s,k);
+            if(k.s>=from&&k.s<=to)map.computeIfAbsent(k.s,Section::new).anchor=k;
+        }
+        if(!map.containsKey(from)||!map.containsKey(to))return;
+        var authored=new Elevation(hard.values());
+        for(var o:obstacles)if(o.meter>=from&&o.meter<=to){
+            map.computeIfAbsent(o.meter,Section::new).decks.add(o);
+        }
+        var rows=new ArrayList<>(map.values());
+        // A hard control inside a deck, or immediately next to one, must not
+        // generate a wall a fraction of a metre long. The unmodified authored
+        // profile is still checked and the real clearance error remains visible.
+        double natural=0;
+        for(var k:hard.values())if(k.s>from&&k.s<=to){
+            var before=hard.lowerEntry(k.s).getValue();
+            natural=Math.max(natural,Math.abs(k.y-before.y)/(k.s-before.s));
+        }
+        // The suggested grade is not a construction limit. For a short
+        // transition retain the gentlest available branch, including where
+        // the old plan was legitimately steeper than the recommendation.
+        // Only the automatic correction has a finite run-in: spread one
+        // clearance height over the ordinary socket apron, never a single
+        // sample. Steeper authored grades remain governed by the user.
+        double preferred=Math.max(.145,natural);
+        double compact=Math.max(preferred,draft.clearance()/TerminalSpec.DEFAULT_GUARD);
+        var rates=new ArrayList<>(List.of(.098,.122,.139,preferred));
+        for(double trial=preferred*1.2;trial<compact;trial*=1.2)rates.add(trial);
+        if(compact>preferred)rates.add(compact);
+        for(double rate:rates){
+            Section prev=null;
+            for(var row:rows){
+                row.project(prev,rate,VERTICAL_MARGIN,draft);
+                if(row.reachable.isEmpty())break;
+                prev=row;
+            }
+            if(prev!=rows.get(rows.size()-1))continue;
+            var fit=new TreeMap<>(hard);
+            double y=prev.anchor.y;
+            for(int i=rows.size()-2;i>0;i--){
+                var r=rows.get(i);
+                double limit=(rows.get(i+1).s-r.s)*rate;
+                y=r.nearest(authored.y(r.s),y-limit,y+limit);
+                if(!Double.isFinite(y))break;
+                if(r.anchor==null)fit.put(r.s,new Knot(r.s,y,false,null));
+            }
+            if(!Double.isFinite(y))continue;
+            var profile=new Elevation(fit.values());
+            var eased=new TreeMap<>(fit);
+            for(int i=0;i<profile.s.length;i++){
+                double s=profile.s[i];var knot=fit.get(s);
+                if(s<from||s>to)continue;
+                eased.put(s,new Knot(s,knot.y,knot.hard,profile.m[i]));
+                if(i==0||profile.s[i-1]<from)continue;
+                double span=s-profile.s[i-1],slope=(profile.y[i]-profile.y[i-1])/span;
+                if(span<2*SAMPLE||Math.abs(slope)<.07)continue;
+                double ramp=Math.min(.16,Math.max(.035,1-Math.abs(slope)/.148));
+                double m0=profile.m[i-1],m1=profile.m[i];
+                double cruise=(slope-ramp*.5*(m0+m1))/(1-ramp);
+                double d=span*ramp;
+                eased.put(s-span+d,new Knot(s-span+d,profile.y[i-1]+.5*d*(m0+cruise),false,cruise));
+                eased.put(s-d,new Knot(s-d,profile.y[i]-.5*d*(m1+cruise),false,cruise));
+            }
+            knots.clear();knots.putAll(eased);return;
+        }
+        // No continuous automatic route from these fixed heights. Use the
+        // authored profile and let the ordinary clearance test identify the
+        // actual collision. This does not restrict manual grades or turn a
+        // successful manual clearance into an artificial grade violation.
+        knots.clear();knots.putAll(hard);
+    }
+
     public static Result solve(FreeRampDraft draft,RoadGraph graph){
+        return solve(draft,graph,null,null);
+    }
+    private static Result solve(FreeRampDraft draft,RoadGraph graph,Fan first,Fan lastFan){
         var issues=new ArrayList<Issue>();ResolvedTerminal a,b;
         try{a=resolve(draft.startTerminal(),graph,draft.reverseFlow(),draft.profile(),!draft.reverseFlow(),draft.alignmentId());b=resolve(draft.endTerminal(),graph,draft.reverseFlow(),draft.profile(),draft.reverseFlow(),draft.alignmentId());}
         catch(IllegalArgumentException ex){return new Result(draft,null,null,List.of(),List.of(new Issue(draft.startTerminal().freePosition(),ex.getMessage(),true)),0,0);}
@@ -520,9 +903,30 @@ public final class FreeRampGeometry {
         for(int i=1;i<points.size();i++)if(horizontal(points.get(i-1),points.get(i))<.02){
             issues.add(new Issue(points.get(i),"相邻途径点在平面上重合，请移动或删除该点",true));return new Result(draft,a,b,List.of(),issues,0,0);
         }
-        var path=horizontal(draft,a,b,points,tensions);
+        var path=first==null&&lastFan==null?horizontal(draft,a,b,points,tensions):
+                new Horizontal(points,tensions,a.tangent(),b.tangent(),localLead(a,b,points.get(1),true),localLead(b,a,points.get(points.size()-2),false),
+                        a.spec().snapNodeId()!=null,b.spec().snapNodeId()!=null,first,lastFan);
         var sa=new Surface(a,graph,draft.profile().width()/2,true,path.length);var sb=new Surface(b,graph,draft.profile().width()/2,false,path.length);
-        var guards=guards(path,sa,sb,draft,issues);double ga=guards[0],gb=guards[1];
+        // A forced placement respects explicit anchors, endpoint geometry
+        // and user elevations. It does not reroute around occupied space.
+        boolean forced=ForceBuild.enabled();
+        var guards=forced?new double[]{0,0}:guards(path,sa,sb,draft,issues);
+        var candidates=index(graph).query(path,draft.profile().width()/2+16,draft.alignmentId());
+        List<Obstacle> obstacles=forced?List.of():obstacles(path,candidates,draft,sa,sb,guards[0],guards[1]);
+        var deferred=new LinkedHashMap<UUID,RoadGraph.Segment>();
+        double jointA=joint(a,true,path.length,obstacles,deferred);
+        double jointB=joint(b,false,path.length,obstacles,deferred);
+        double ga=Math.max(guards[0],jointA),gb=Math.max(guards[1],jointB);
+        // An inseparable pair with different heights must not finish on
+        // the wrong plane even in an invalid preview.
+        if(ga+gb>=path.length-EPS&&(jointA>0||jointB>0)){
+            double check=clamp(path.length-gb,0,path.length);
+            if(Math.abs(sa.y(path.at(check).point())-sb.y(path.at(check).point()))>.001
+                    ||Math.abs(sa.y(path.at(ga).point())-sb.y(path.at(ga).point()))>.001){
+                issues.add(new Issue(path.at(check).point(),"相邻续接车道尚未分离，无法在共用路肩内升降，请向外调整路径",true));
+                return new Result(draft,a,b,List.of(),issues,guards[0],guards[1]);
+            }
+        }
         var knots=new TreeMap<Double,Knot>();
         knots.put(0d,new Knot(0,a.position().y(),true,sa.joined()?a.tangent().y():null));
         knots.put(path.length,new Knot(path.length,b.position().y(),true,sb.joined()?b.tangent().y():null));
@@ -536,16 +940,6 @@ public final class FreeRampGeometry {
                     issues.add(new Issue(new Point3(wp.position().x(),y,wp.position().z()),"锁定高度使接入区域路面重叠，请把途径点移出主线路幅或调整高度",true));
                 knots.put(s,new Knot(s,y,true,null));
             }
-        }
-        var candidates=index(graph).query(path,draft.profile().width()/2+16,draft.alignmentId());
-        var obstacles=obstacles(path,candidates,draft,sa,sb,ga,gb);
-        var deferred=new LinkedHashMap<UUID,RoadGraph.Segment>();
-        if(a.spec().snapNodeId()!=null||b.spec().snapNodeId()!=null){
-            obstacles.removeIf(o->{
-                var peer=o.host.edge().freeRamp();
-                if(!ContinuationMouth.at(a.spec(),o.meter,peer)&&!ContinuationMouth.at(b.spec(),path.length-o.meter,peer))return false;
-                deferred.put(o.host.edge().id(),o.host);return true;
-            });
         }
         if(draft.autoElevation()){
             // Each contiguous crossing chooses its own over/under branch. This permits mixed crossings.
@@ -569,9 +963,15 @@ public final class FreeRampGeometry {
                     var near=crossing.points.stream().min(Comparator.comparingDouble(o->Math.abs(o.meter-hard.s))).orElseThrow();
                     if(hard.y>=near.above)over=true;else if(hard.y<=near.below)over=false;
                 }
-                for(var o:crossing.points){
+                var peer=crossing.host.edge().freeRamp();
+                boolean sibling=ContinuationMouth.at(a.spec(),0,peer)||ContinuationMouth.at(b.spec(),0,peer);
+                double[] envelope=sibling&&knots.subMap(crossing.points.get(0).meter,true,crossing.points.get(crossing.points.size()-1).meter,true).isEmpty()
+                        ?crossingEnvelope(crossing.points,over):null;
+                for(int i=0;i<crossing.points.size();i++){
+                    var o=crossing.points.get(i);
                     if(o.meter<=ga+EPS||o.meter>=path.length-gb-EPS)continue;
-                    double target=over?Math.max(base.y(o.meter),o.above+VERTICAL_MARGIN):Math.min(base.y(o.meter),o.below-VERTICAL_MARGIN);
+                    double limit=envelope!=null?envelope[i]:(over?o.above:-o.below);
+                    double target=over?Math.max(base.y(o.meter),limit+VERTICAL_MARGIN):Math.min(base.y(o.meter),-limit-VERTICAL_MARGIN);
                     var nearest=knots.floorEntry(o.meter);var next=knots.ceilingEntry(o.meter);Knot exact=knots.get(o.meter);
                     if(exact!=null&&exact.hard)continue;
                     if(nearest!=null&&nearest.getValue().hard&&Math.abs(nearest.getKey()-o.meter)<.05||next!=null&&next.getValue().hard&&Math.abs(next.getKey()-o.meter)<.05)continue;
@@ -579,6 +979,7 @@ public final class FreeRampGeometry {
                 }
             }
         }
+        fairGrade(knots,obstacles,draft,ga,path.length-gb);
         var elevation=new Elevation(knots.values());
         java.util.function.DoubleUnaryOperator height=s->{
             if(sa.joined()&&s<=ga+EPS)return sa.y(path.at(s).point());
@@ -601,14 +1002,42 @@ public final class FreeRampGeometry {
         }
         if(peak>.08)issues.add(new Issue(peakAt,String.format(java.util.Locale.ROOT,"最大纵坡 %.1f%%，可拉长路线使坡度更平缓",peak*100),false));
         if(radius<Math.max(8,draft.profile().width()*1.25))issues.add(new Issue(radiusAt,String.format(java.util.Locale.ROOT,"局部转弯半径 %.1fm，建议移动途径点使弯道更圆润",radius),false));
-        selfClearance(curves,draft,issues);
+        if(!forced)selfClearance(curves,draft,issues);
         // A centre or opposite-direction pointer can resolve to a different lane.
         // Save the actual continuation so a later neighbour cannot invalidate its own re-edit.
         var fitted=draft;
         if(a.spec().snapNodeId()!=null&&!a.spec().laneId().equals(draft.startTerminal().laneId()))fitted=fitted.withStartTerminal(a.spec());
         if(b.spec().snapNodeId()!=null&&!b.spec().laneId().equals(draft.endTerminal().laneId()))fitted=fitted.withEndTerminal(b.spec());
-        fitted=fitted.withSurfaceFrames(surfaceFrames(curves,sa,sb,ga,gb));
-        var conflict=ContinuationMouth.conflict(fitted,curves,deferred.values());
+        var frames=new ArrayList<>(surfaceFrames(curves,sa,sb,ga,gb));
+        if(frames.size()>=2){
+            if(jointA>0)frames.set(0,frames.get(0).withJoint(jointA));
+            int last=frames.size()-1;
+            if(jointB>0)frames.set(last,frames.get(last).withJoint(jointB));
+        }
+        fitted=fitted.withSurfaceFrames(frames);
+        var conflict=forced?null:ContinuationMouth.conflict(fitted,curves,deferred.values());
+        if(conflict!=null&&first==null&&lastFan==null){
+            Fan startFan=separate(sa,points.get(1),deferred.values(),jointA);
+            Fan endFan=separate(sb,points.get(points.size()-2),deferred.values(),jointB);
+            if(startFan!=null||endFan!=null){
+                var adjusted=solve(draft,graph,startFan,endFan);
+                if(adjusted.valid())return adjusted;
+            }
+            var starts=offsets(sa,points.get(1),deferred.values(),jointA);
+            var ends=offsets(sb,points.get(points.size()-2),deferred.values(),jointB);
+            Result best=null;
+            double bestGrade=Double.POSITIVE_INFINITY;
+            for(int i=0;i<Math.max(starts.size(),ends.size());i++){
+                Fan f=starts.isEmpty()?null:starts.get(Math.min(i,starts.size()-1));
+                Fan l=ends.isEmpty()?null:ends.get(Math.min(i,ends.size()-1));
+                var shifted=solve(draft,graph,f,l);
+                if(!shifted.valid())continue;
+                double grade=maximumGrade(shifted.curves());
+                if(grade<=.15)return shifted;
+                if(grade<bestGrade){best=shifted;bestGrade=grade;}
+            }
+            if(best!=null)return best;
+        }
         if(conflict!=null)issues.add(new Issue(conflict,"相邻续接车道重叠或道路净空不足，请调整路径或高度",true));
         return new Result(fitted,a,b,curves,issues,ga,gb);
     }
@@ -616,6 +1045,17 @@ public final class FreeRampGeometry {
         RoadCurve sub=part(arc.curve,t0,t1);double s0=arc.s(t0),s1=arc.s(t1);
         var p0=sub.start();var p1=sub.end();double y0=height.applyAsDouble(s0),y1=height.applyAsDouble(s1);
         double d0=verticalDerivative(arc,t0,height,total),d1=verticalDerivative(arc,t1,height,total);
+        // At a common mouth use the exact host tangent. A symmetric
+        // difference across the start of the climb leaks a tiny grade into
+        // the previous (planar) cubic and makes shared shoulders noncoplanar.
+        if(a.terminal.spec().snapNodeId()!=null&&a.fixedGradient!=null){
+            if(s0<=ga+EPS)d0=dotXZ(a.fixedGradient,arc.curve.tangent(t0));
+            if(s1<=ga+EPS)d1=dotXZ(a.fixedGradient,arc.curve.tangent(t1));
+        }
+        if(b.terminal.spec().snapNodeId()!=null&&b.fixedGradient!=null){
+            if(s0>=total-gb-EPS)d0=dotXZ(b.fixedGradient,arc.curve.tangent(t0));
+            if(s1>=total-gb-EPS)d1=dotXZ(b.fixedGradient,arc.curve.tangent(t1));
+        }
         var c=new RoadCurve(new Point3(p0.x(),y0,p0.z()),new Point3(sub.out().x(),y0+d0*(t1-t0)/3,sub.out().z()),new Point3(sub.in().x(),y1-d1*(t1-t0)/3,sub.in().z()),new Point3(p1.x(),y1,p1.z()));
         double error=0;
         for(double t:new double[]{.25,.5,.75}){double original=t0+(t1-t0)*t;double s=arc.s(original);var p=c.at(t);double desired=height.applyAsDouble(s);
@@ -683,7 +1123,7 @@ public final class FreeRampGeometry {
     public static double baselineAt(FreeRampDraft draft,Point3 point,RoadGraph graph){
         var a=resolve(draft.startTerminal(),graph,draft.reverseFlow(),draft.profile(),!draft.reverseFlow(),draft.alignmentId());var b=resolve(draft.endTerminal(),graph,draft.reverseFlow(),draft.profile(),draft.reverseFlow(),draft.alignmentId());
         var points=new ArrayList<Point3>();var tension=new ArrayList<Double>();points.add(a.position());tension.add(1d);for(var wp:draft.waypoints()){points.add(wp.position());tension.add(wp.tension());}points.add(b.position());tension.add(1d);
-        var path=new Horizontal(points,tension,a.tangent(),b.tangent(),localLead(a,b,points.get(1),true),localLead(b,a,points.get(points.size()-2),false));var nearest=path.samples(1).stream().min(Comparator.comparingDouble(p->horizontal(p.point,point))).orElseThrow();return a.position().y()+(b.position().y()-a.position().y())*nearest.meter/path.length;
+        var path=horizontal(draft,a,b,points,tension);var nearest=path.samples(1).stream().min(Comparator.comparingDouble(p->horizontal(p.point,point))).orElseThrow();return a.position().y()+(b.position().y()-a.position().y())*nearest.meter/path.length;
     }
     private static double lead(ResolvedTerminal terminal,Point3 next,boolean start){
         if(!terminal.spec().tangentLocked())return 0;
@@ -721,17 +1161,27 @@ public final class FreeRampGeometry {
                 }
             }
         }
-        return new Horizontal(points,weights,a.tangent(),b.tangent(),localLead(a,b,points.get(1),true),localLead(b,a,points.get(points.size()-2),false));
+        return new Horizontal(points,weights,a.tangent(),b.tangent(),localLead(a,b,points.get(1),true),localLead(b,a,points.get(points.size()-2),false),
+                a.spec().snapNodeId()!=null,b.spec().snapNodeId()!=null,null,null);
+    }
+    private static boolean openGroup(ResolvedTerminal t,FreeRampDraft d){
+        return t.spec().snapNodeId()!=null&&t.host()!=null&&t.lane()!=null
+                &&LaneTapers.lanes(t.host().edge().profile()).stream().filter(l->l.flow()==t.lane().flow()).count()>LaneTapers.lanes(d.profile()).size();
     }
     private static double[] guards(Horizontal path,Surface a,Surface b,FreeRampDraft draft,List<Issue> issues){
         boolean fromNode=continuationToTaper(a.terminal,b.terminal),toNode=continuationToTaper(b.terminal,a.terminal);
         double contactA=a.contact(path,fromNode),contactB=b.contact(path,toNode);
         double ga=a.guard(contactA),gb=b.guard(contactB);
+        // Leave a planar apron for the next lane when a first branch climbs.
+        // This is an optional run, shortened below for locked points and for
+        // short ramps. A built sibling's actual contact is measured separately.
+        if(openGroup(a.terminal,draft))ga=Math.max(ga,Math.min(path.length,2*TerminalSpec.DEFAULT_GUARD));
+        if(openGroup(b.terminal,draft))gb=Math.max(gb,Math.min(path.length,2*TerminalSpec.DEFAULT_GUARD));
         // Nose contact is physical; the additional level run is a preference. Reserve
         // a usable transition before optional protection lengths consume the route.
         double rise=Math.abs(a.terminal.position().y()-b.terminal.position().y());
         double reserve=rise>.001?Math.min(path.length*.6,Math.max(4,rise*4)):0;
-        if(fromNode||toNode){
+        if(fromNode||toNode||openGroup(a.terminal,draft)||openGroup(b.terminal,draft)){
             // Compress only the optional level runs. A zero-slope Hermite
             // transition peaks at 1.5 times the mean grade. Include the
             // actual host planes when planning around overlapping guards.

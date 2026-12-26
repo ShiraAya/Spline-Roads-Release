@@ -1,5 +1,6 @@
 package com.sora.splineroads.editor;
 
+import com.sora.splineroads.graph.ForceBuild;
 import com.sora.splineroads.*;
 import com.sora.splineroads.editor.ParkingLayout.Bounds;
 import com.sora.splineroads.editor.TerrainEdits.Delta;
@@ -23,16 +24,36 @@ final class ParkingJobs {
         var thread=new Thread(task,"SplineRoads-parking");thread.setDaemon(true);return thread;
     });
     private static final TicketType<UUID> TICKET=TicketType.create("splineroads_parking",UUID::compareTo);
-    record Site(UUID id,Bounds bounds,int y,long spaces,String material){
+    record Site(UUID id,Bounds bounds,int y,long spaces,String material,boolean forced,UUID host){
+        Site(UUID id,Bounds bounds,int y,long spaces,String material){this(id,bounds,y,spaces,material,false,null);}
         Site(UUID id,Bounds bounds,int y,long spaces){this(id,bounds,y,spaces,"");}
         boolean paving(){return spaces==0;}
+        // Standalone forced marks provide their own asphalt. Use one site
+        // and one set of pages for both the selectable pad and its spaces.
+        boolean surface(){return paving()||forced&&host==null;}
+        boolean belongsTo(Site pad){
+            return !surface()&&y==pad.y&&(host==null||host.equals(pad.id))&&pad.bounds.contains(bounds);
+        }
+        long capacity(List<Site> visible){
+            // A standalone pad's original markings remain in its undo pages.
+            // An exact repaint supplants their count only while it is visible.
+            long own=spaces,added=0;
+            for(var zone:visible)if(zone.belongsTo(this)){
+                if(own>0&&zone.forced&&zone.bounds.equals(bounds))own=0;
+                added+=zone.spaces;
+            }
+            return own+added;
+        }
         CompoundTag save(){
             var t=new CompoundTag();t.putUUID("Id",id);t.putLong("Spaces",spaces);t.putInt("Y",y);
+            if(forced)t.putBoolean("Forced",true);
+            if(host!=null)t.putUUID("Pad",host);
             if(!material.isEmpty())t.putString("Material",material);
             t.putInt("X0",bounds.x());t.putInt("Z0",bounds.z());
             t.putInt("X1",bounds.x()+bounds.width()-1);t.putInt("Z1",bounds.z()+bounds.depth()-1);return t;
         }
-        static Site read(CompoundTag t){return new Site(t.getUUID("Id"),bounds(t),t.getInt("Y"),t.getLong("Spaces"),t.getString("Material"));}
+        static Site read(CompoundTag t){return new Site(t.getUUID("Id"),bounds(t),t.getInt("Y"),t.getLong("Spaces"),t.getString("Material"),
+                t.getBoolean("Forced"),t.hasUUID("Pad")?t.getUUID("Pad"):null);}
         static Bounds bounds(CompoundTag t){return Bounds.of(t.getInt("X0"),t.getInt("Z0"),t.getInt("X1"),t.getInt("Z1"));}
     }
     private final Map<UUID,Site> entries=new LinkedHashMap<>();
@@ -48,6 +69,21 @@ final class ParkingJobs {
         return Math.abs(a.y-b.y)<4&&left.x()<right.x()+right.width()&&right.x()<left.x()+left.width()
                 &&left.z()<right.z()+right.depth()&&right.z()<left.z()+left.depth();
     }
+    // Identical asphalt states do not prove that a later pad is gone.
+    // The pad and its own markings can be lifted as a single group.
+    boolean canLift(Site target,List<Site> parts){
+        boolean reached=false;
+        Set<UUID> group=null;
+        for(var id:live){
+            if(id.equals(target.id)){reached=true;continue;}
+            if(!reached||!overlaps(target,entries.get(id)))continue;
+            // Migrated player books have no total order relative to one another.
+            if(legacy.contains(target.id)&&legacy.contains(id))continue;
+            if(group==null){group=new HashSet<>();for(var part:parts)group.add(part.id);}
+            if(!group.contains(id))return false;
+        }
+        return reached;
+    }
     boolean validEstate(UUID owner,List<Site> expected,boolean undo){
         for(var site:expected){
             if(undo){
@@ -55,8 +91,9 @@ final class ParkingJobs {
                         ||!site.equals(entries.get(site.id)))return false;
             }else if(entries.containsKey(site.id))return false;
             if(!site.paving())continue;
+            if(undo&&!canLift(site,expected))return false;
             for(var j:running.values())if(overlaps(site,j.site))return false;
-            for(var id:live)if(overlaps(site,entries.get(id))&&(!undo||!expected.contains(entries.get(id))))return false;
+            if (!ForceBuild.enabled()) for(var id:live)if(overlaps(site,entries.get(id))&&(!undo||!expected.contains(entries.get(id))))return false;
         }
         return true;
     }
@@ -95,7 +132,12 @@ final class ParkingJobs {
     }
     void legacyApplied(UUID id,boolean undo){
         if(!legacy.contains(id))return;
-        if(undo)live.remove(id);else live.add(id);revision++;
+        if(undo)live.remove(id);else reactivate(id);revision++;
+    }
+    private void reactivate(UUID id){
+        // save() writes entries in insertion order; read() rebuilds live from it.
+        // An old layer restored today must remain above intervening layers.
+        if(live.add(id))entries.put(id,entries.remove(id));
     }
     private final Map<UUID,UUID> owners=new HashMap<>();
     private final Map<UUID,List<UUID>> removals=new HashMap<>();
@@ -105,10 +147,25 @@ final class ParkingJobs {
     record Cleanup(UUID id,long pages){}
     long revision;
     List<Site> sites(){return live.stream().map(entries::get).toList();}
+    // The topmost coincident site supplies parking capacity and click targets.
+    // Older layers remain live and are exposed again on removal or undo.
+    List<Site> visibleSites(){
+        var all=sites();
+        if(all.stream().noneMatch(Site::forced))return all;
+        var visible=new ArrayList<Site>();var above=new ArrayList<Site>();
+        for(int i=all.size()-1;i>=0;i--){
+            var s=all.get(i);
+            if(above.stream().noneMatch(top->top.y==s.y&&(top.surface()||!s.surface())&&top.bounds.contains(s.bounds)))visible.add(s);
+            if(s.forced)above.add(s);
+        }
+        Collections.reverse(visible);
+        return visible;
+    }
     private static Path dir(ServerLevel level,UUID id){
         return TerrainJournal.file(level).resolveSibling("splineroads_parking").resolve(id.toString());
     }
     private static final class Job {
+        boolean forced = ForceBuild.enabled();
         final UUID player;
         final long request,order;
         final Site site;
@@ -182,6 +239,16 @@ final class ParkingJobs {
             for(var change:columns.values()){
                 var at=change.pos();var base=new BlockPos(at.getX(),y,at.getZ());
                 var surface=columns.get(base);
+                // A blocked column may suppress grass regrowth, never an inventory.
+                // Verify the exact old cell and its host before retiring the pad.
+                if((change.before().data()!=null||change.before().block().hasBlockEntity())
+                        &&!change.before().equals(change.after())){
+                    if(surface==null||current.get(base)!=surface.after().block()
+                            ||current.get(at)!=change.after().block())
+                        throw new IllegalStateException("原方块实体的位置或铺面已变化，已保留停车场："+at.toShortString());
+                    edits.add(change.reversed());
+                    continue;
+                }
                 if(current.get(at)!=change.after().block())continue;
                 if(surface==null){
                     if(!change.after().equals(TerrainEdits.AIR))throw new IllegalStateException("停车场原始地形记录不完整");
@@ -231,7 +298,9 @@ final class ParkingJobs {
                 var base=new BlockPos(x,site.y,z);
                 for(int h=0;h<=3;h++){
                     var pos=base.above(h);var value=level.getBlockState(pos);states.put(pos,value);
-                    if(h>0&&!value.isAir()&&!HandPaving.isStop(value))blocked.add(base);
+                    var saved=columns.get(pos);
+                    if(h>0&&!value.isAir()&&!HandPaving.isStop(value)
+                            &&(saved==null||!saved.before().equals(saved.after())||saved.after().block()!=value))blocked.add(base);
                 }
                 if(decor.overlaps(new AABB(base.above()).expandTowards(0,2,0)))blocked.add(base);
             }
@@ -257,8 +326,16 @@ final class ParkingJobs {
                 if(!tag.contains("Changes",Tag.TAG_LIST))throw new IOException("停车场记录损坏");
                 var edits=TerrainEdits.decode(tag.getList("Changes",Tag.TAG_COMPOUND));
                 if(reverse)edits=edits.stream().map(Delta::reversed).toList();
-                return new Batch(edits,!prepare||edits.isEmpty()?null:TerrainJournal.prepare(edits));
+                var writes=prepare?changed(edits):List.<Delta>of();
+                return new Batch(edits,writes.isEmpty()?null:TerrainJournal.prepare(writes));
             }catch(IOException ex){throw new UncheckedIOException(ex);}
+        }
+        // Same-state entries still participate in verify(). Installing one
+        // would needlessly clear and recreate an untouched block entity.
+        static List<Delta> changed(List<Delta> edits){
+            for(var d:edits)if(d.before().equals(d.after()))
+                return edits.stream().filter(e->!e.before().equals(e.after())).toList();
+            return edits;
         }
         // A cancelled writer must settle before cleanup. Discard forward reads before reversing.
         boolean drain(){
@@ -342,6 +419,7 @@ final class ParkingJobs {
                 if(checked==total)prefetch(level,false);
                 return checked<total;
             }
+            edits=changed(edits);
             var transaction=TerrainJournal.begin(level,edits,batch.journal);
             try{TerrainEdits.write(level,edits);}
             catch(RuntimeException ex){TerrainJournal.recover(level,store);throw ex;}
@@ -361,6 +439,10 @@ final class ParkingJobs {
     }
     private void enqueue(ServerPlayer p,Job job){
         checkIdle(p);
+        // Only removal, redo of removal and undo of creation lift layers.
+        if(job.removing.isEmpty()?job.undo&&!canLift(job.site,List.of(job.site))
+                :!job.undo&&!canLift(job.removing.get(0),job.removing))
+            throw new IllegalArgumentException("请先移除覆盖在上方的停车场铺面或车位区");
         var a=job.site.bounds;
         for(var other:running.values()){
             var b=other.site.bounds;
@@ -373,10 +455,13 @@ final class ParkingJobs {
     private void remove(ServerPlayer p,CompoundTag t){
         var id=t.getUUID("Pad");
         var pad=entries.get(id);
-        if(pad==null||!live.contains(id)||!pad.paving())throw new IllegalArgumentException("铺面已变化，请重新选择");
+        if(pad==null||!live.contains(id)||!pad.surface())throw new IllegalArgumentException("铺面已变化，请重新选择");
         if(zoned.contains(id))throw new IllegalArgumentException("园区配套停车场请随街区一起撤销");
         var parts=new ArrayList<Site>();parts.add(pad);
-        for(var other:sites())if(!other.paving()&&other.y==pad.y){
+        boolean reached=false;
+        for(var other:sites()){
+            if(other.id.equals(pad.id)){reached=true;continue;}
+            if(other.surface()||other.y!=pad.y||other.host!=null&&!other.host.equals(id)||pad.forced&&!reached)continue;
             var a=pad.bounds;var b=other.bounds;
             if(a.contains(b))parts.add(other);
             else if(a.x()<b.x()+b.width()&&b.x()<a.x()+a.width()&&a.z()<b.z()+b.depth()&&b.z()<a.z()+a.depth())
@@ -388,6 +473,7 @@ final class ParkingJobs {
                 throw new IllegalArgumentException("请由铺面和车位所有者或管理员移除");
         }
         var job=new Job(p.getUUID(),t.getLong("Request"),new Site(UUID.randomUUID(),pad.bounds,pad.y,0),false,false);
+        if(parts.stream().anyMatch(Site::forced))job.forced=true;
         job.removing=List.copyOf(parts);enqueue(p,job);
     }
     void start(ServerPlayer p,CompoundTag t){
@@ -403,9 +489,20 @@ final class ParkingJobs {
                     ParkingLayout.Direction.valueOf(t.getString("Direction")));
             default -> throw new IllegalArgumentException("请选择铺设地面或划车位");
         }
+        UUID host=null;
+        if(lot!=null){
+            if(ForceBuild.enabled()){
+                b=new Bounds(lot.x(),lot.z(),lot.widthX(),lot.widthZ());
+                floor=HandPaving.floor(ParkingFloor.Finish.ASPHALT);
+            }
+            // A later forced layer can cover an older pad. Bind marks to
+            // their own surface so removing that layer leaves the older one.
+            for(var s:sites())if(s.surface()&&s.y==y&&s.bounds.contains(b))
+                host=ForceBuild.enabled()||s.forced?s.id:null;
+        }
         String material=floor!=null&&floor.getValue(ParkingFloor.FINISH)==ParkingFloor.Finish.CUSTOM
                 ?net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(SurfaceDecorations.block(t.getString("Material"))).toString():"";
-        var site=new Site(UUID.randomUUID(),b,y,lot==null?0:lot.count(),material);
+        var site=new Site(UUID.randomUUID(),b,y,lot==null?0:lot.count(),material,ForceBuild.enabled(),host);
         var job=new Job(p.getUUID(),t.getLong("Request"),site,false,false);
         job.floor=floor;job.lot=lot;job.stops=t.getBoolean("Stops");
         job.compare=!t.getBoolean("Remote");job.expected=t.getLong("Ground");
@@ -416,7 +513,16 @@ final class ParkingJobs {
         enqueue(p,job);
     }
     boolean history(ServerPlayer p,UUID id,boolean undo,long request){
-        var site=entries.get(id);if(site==null||legacy.contains(id)||zoned.contains(id))return false;
+        var site=entries.get(id);if(site==null||zoned.contains(id))return false;
+        if(legacy.contains(id)){
+            // Legacy undo writes via AreaPlanting, bypassing enqueue.
+            if(undo){
+                if(!canLift(site,List.of(site)))
+                    throw new IllegalArgumentException("请先移除覆盖在上方的停车场铺面或车位区");
+                for(var job:running.values())if(overlaps(site,job.site))throw new IllegalArgumentException("范围内已有停车场任务");
+            }
+            return false;
+        }
         var job=new Job(p.getUUID(),request,site,true,undo);
         if(removals.containsKey(id)){
             var ids=removals.get(id);
@@ -453,6 +559,7 @@ final class ParkingJobs {
         }
         if(running.isEmpty()||!TerrainJournal.advanceCheckpoint(level))return;
         var job=running.values().iterator().next();
+        try(var policy=ForceBuild.scope(job.forced)){
         var p=level.getServer().getPlayerList().getPlayer(job.player);
         if(p==null||p.serverLevel()!=level||!p.isCreative()||!p.mayBuild())job.abort="停车场操作中断，恢复地面";
         long total=job.site.bounds.pages();
@@ -472,8 +579,8 @@ final class ParkingJobs {
                     store.history.record(job.player,new EditHistory.Change(id,List.of(),List.of()),job.order);
                 }
                 if(!job.removing.isEmpty()){
-                    for(var part:job.removing)if(job.undo)live.add(part.id);else live.remove(part.id);
-                }else if(job.undo)live.remove(id);else live.add(id);
+                    for(var part:job.removing)if(job.undo)reactivate(part.id);else live.remove(part.id);
+                }else if(job.undo)live.remove(id);else if(job.history)reactivate(id);else live.add(id);
                 revision++;
             }else if(!job.history)cleanup.add(new Cleanup(job.site.id,Math.max(job.checked,job.submitted)));
             store.setDirty();level.getDataStorage().save();
@@ -496,6 +603,7 @@ final class ParkingJobs {
             }
         }
         if(running.size()>1){running.remove(job.player);running.put(job.player,job);}
+        }
     }
     CompoundTag save(){
         var t=new CompoundTag();var records=new ListTag();var pending=new ListTag();
@@ -509,7 +617,7 @@ final class ParkingJobs {
         });
         for(var job:running.values()){
             var row=job.site.save();row.putUUID("Player",job.player);row.putLong("Done",job.done);
-            row.putLong("Checked",Math.max(job.submitted,job.checked));row.putBoolean("History",job.history);row.putBoolean("Undo",job.undo);pending.add(row);
+            row.putLong("Checked",Math.max(job.submitted,job.checked));if(job.forced)row.putBoolean("Forced",true);row.putBoolean("History",job.history);row.putBoolean("Undo",job.undo);pending.add(row);
         }
         t.put("Sites",records);t.put("Running",pending);return t;
     }
@@ -523,7 +631,7 @@ final class ParkingJobs {
         for(var value:t.getList("Running",Tag.TAG_COMPOUND)){
             var row=(CompoundTag)value;
             var job=new Job(row.getUUID("Player"),-1,Site.read(row),row.getBoolean("History"),row.getBoolean("Undo"));
-            job.checked=row.getLong("Checked");job.done=row.getLong("Done");job.abort="恢复上次未完成的停车场操作";running.put(job.player,job);
+            job.forced=row.getBoolean("Forced");job.checked=row.getLong("Checked");job.done=row.getLong("Done");job.abort="恢复上次未完成的停车场操作";running.put(job.player,job);
         }
     }
 }

@@ -97,7 +97,14 @@ final class GroundFillSupport {
         try(var next=BakedRoadDecks.finalSurfaces(store,removed,List.copyOf(after.values()))){
             var hubs=new HashSet<RoadJunctions.Hub>();
             var chunks=new HashSet<Long>();for(var g:geometry)chunks.addAll(g.chunks());
-            for(var id:after.keySet()){
+            // A forced crossing need not share a node with the existing lower
+            // pavement. Limit the new fill against that pavement as well.
+            Set<UUID> included=after.keySet();
+            if(ForceBuild.enabled()){
+                included=new LinkedHashSet<>(included);
+                for(long chunk:chunks)included.addAll(next.in(chunk));
+            }
+            for(var id:included){
                 var g=next.get(id);if(g==null||Collections.disjoint(g.chunks(),chunks))continue;
                 faces.addAll(next.solid(id));next.gatherHubs(g,hubs);
             }

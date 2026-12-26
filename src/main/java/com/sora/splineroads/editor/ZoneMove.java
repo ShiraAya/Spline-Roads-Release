@@ -1,5 +1,6 @@
 package com.sora.splineroads.editor;
 
+import com.sora.splineroads.graph.ForceBuild;
 import com.sora.splineroads.editor.StreetZone.*;
 import com.sora.splineroads.graph.Footprint.Cell;
 import com.sora.splineroads.graph.RoadGraph.Segment;
@@ -46,7 +47,7 @@ final class ZoneMove {
             var restored=new HashSet<BlockPos>();
             for(var p:initial.coverage())restored.add(p.atY(0));
             for(int i=0;i<rows.size();i++)if(i!=row)
-                for(var p:rows.get(i).lot().coverage())if(restored.contains(p.atY(0)))
+                for(var p:rows.get(i).lot().coverage())if(!ForceBuild.enabled()&&restored.contains(p.atY(0)))
                     throw error("原位置已被相邻地块占用",p);
             moved=initial;
         }else if(ZoneFarm.isFarm(lot)){
@@ -131,8 +132,12 @@ final class ZoneMove {
         var kerb=lot.path().get(lot.path().size()-1);
         var apron=new HashSet<>(lot.path().subList(0,lot.apronSize()-1));
         for(var p:shifted.footprint()){
-            if(shell.contains(p))throw error("与其他楼栋重叠",p);
-            if(!path.remove(p)||p.equals(kerb))throw error("超出当前地块或占用接路口",p);
+            boolean shared=shell.contains(p);
+            if(shared&&!ForceBuild.enabled())throw error("与其他楼栋重叠",p);
+            // The first footprint owns a shared cell. It is already absent
+            // from the court. Keep the kerb as the last path entry.
+            if(!path.remove(p)&&!shared||p.equals(kerb)&&!ForceBuild.enabled())
+                throw error("超出当前地块或占用接路口",p);
             apron.remove(p);
         }
         path.remove(kerb);path.add(kerb);
@@ -183,7 +188,10 @@ final class ZoneMove {
         for(var member:members){
             var entry=member.door().relative(member.facing());
             var p=entry.atY(0);
-            if(!parent.containsKey(p))throw error("门前无法接通步道",entry);
+            if(!parent.containsKey(p)){
+                if(ForceBuild.enabled())continue;
+                throw error("门前无法接通步道",entry);
+            }
             while(p!=null&&clear.add(p))p=parent.get(p);
         }
         return clear;

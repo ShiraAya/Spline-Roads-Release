@@ -158,6 +158,70 @@ public final class RoadCut {
         boolean ends=s.to<length-1e-6&&(i+1==spans.size()||!spans.get(i+1).roof||spans.get(i+1).from>s.to+1e-6);
         return starts||ends;
     }
+    /** Only separately directed carriageways have a physical dividing line. A BOTH
+     * lane is a single shared lane. Asymmetric sections need not divide at x=0. */
+    static record MedianWall(double center,double width){
+        static MedianWall forEdge(RoadGraph.Edge edge){
+            if(!edge.profile().bridge().tunnelWall()||edge.excavation().spans().isEmpty()
+                ||!edge.rail().sources().isEmpty()||edge.form()!=null&&edge.form().kind()==RoadForm.Kind.METRO_BED)return null;
+            var previous=CrossSection.Flow.NONE;
+            double x=-edge.profile().width()/2,inner=0;
+            MedianWall best=null;
+            boolean passage=false;
+            for(var band:edge.profile().bands()){
+                if(band.kind()==CrossSection.Kind.WALK||band.kind()==CrossSection.Kind.CYCLE)passage=true;
+                if(band.kind()==CrossSection.Kind.RAILBED)return null;
+                if(band.kind()==CrossSection.Kind.MOTOR||band.kind()==CrossSection.Kind.BUS){
+                    var flow=band.direction();
+                    if(previous==CrossSection.Flow.FORWARD&&flow==CrossSection.Flow.REVERSE
+                        ||previous==CrossSection.Flow.REVERSE&&flow==CrossSection.Flow.FORWARD){
+                        // Preserve a custom centre footway or cycleway as a through path.
+                        double at=passage?inner:(inner+x)/2;
+                        if(best==null||Math.abs(at)<Math.abs(best.center))
+                            best=new MedianWall(at,passage?.32:Math.min(.56,Math.max(.32,x-inner)));
+                    }
+                    passage=false;
+                    previous=flow;
+                    inner=x+band.width();
+                }
+                x+=band.width();
+            }
+            return best;
+        }
+        boolean active(RoadGraph.Edge edge,RoadRibbon path,double meter){
+            if(path.dividerOpening(meter,center,0)||!edge.crossings().isEmpty()&&RailCrossings.open(edge,meter)
+                ||edge.form()!=null&&edge.surfaceForm().medianOpening(meter,center))return false;
+            return edge.tapers().isEmpty()||LaneTapers.opposingTraffic(edge.profile(),path.station(meter));
+        }
+        NavigableSet<Double> cuts(RoadGraph.Edge edge,RoadRibbon path){
+            if(edge.tapers().isEmpty()&&path.curbRamps().isEmpty()&&edge.form()==null&&edge.crossings().isEmpty())
+                return Collections.emptyNavigableSet();
+            var cuts=new TreeSet<Double>();
+            // A user-drawn gap can begin and end within one survey metre.
+            for(var r:path.curbRamps())if(r.divider()&&center>=r.lateralMin()-1e-7&&center<=r.lateralMax()+1e-7){
+                cuts.add(r.from());cuts.add(r.to());
+            }
+            if(edge.form()!=null)for(var gap:edge.surfaceForm().medianGaps())if(center>=gap.low()&&center<=gap.high()){
+                cuts.add(gap.from());cuts.add(gap.to());
+            }
+            for(var gap:edge.crossings()){cuts.add(gap.openingStart());cuts.add(gap.openingEnd());}
+            for(var taper:edge.tapers()){cuts.add(taper.from());cuts.add(taper.to());}
+            return cuts;
+        }
+        private Point3 right(RoadRibbon.Station at){
+            return new Point3(at.rightX(),at.crossGrade(),at.rightZ());
+        }
+        RoadFixtures.Part panel(RoadRibbon.Station a,RoadRibbon.Station b,List<Rib> crown,int color){
+            // Both ends share the surveyed station frames. Use a constant real
+            // thickness even where a raised median tapers to a painted line.
+            double crownAt=Math.copySign(Math.max(0,Math.abs(center)-width/2),center);
+            double height=ceiling(crown,crownAt);
+            // Do not mark this as exterior lining: its top is inside the shell,
+            // never an exposed roof panel for soil support and vegetation checks.
+            return new RoadFixtures.Part(a.at(center),b.at(center),width,height,color,true,true,
+                    right(a),right(b),RoadFixtures.Surface.CONCRETE);
+        }
+    }
     public static void fittings(List<RoadFixtures.Part> parts,RoadRibbon path,RoadGraph.Edge edge){
         double half=edge.profile().width()/2;boolean railway=!edge.rail().sources().isEmpty();
         // Each metro bore already has a width fitted to the free space
@@ -167,6 +231,8 @@ public final class RoadCut {
         boolean bore=edge.form()!=null&&edge.form().kind()==RoadForm.Kind.METRO_BED;
         double nextLight=0,runEnd=-1;
         var spans=edge.excavation().spans();
+        var divider=MedianWall.forEdge(edge);
+        var wallCuts=divider==null?null:divider.cuts(edge,path);
         for(int index=0;index<spans.size();index++){
             var s=spans.get(index);
             var a=path.station(s.from);var b=path.station(s.to);
@@ -200,12 +266,22 @@ public final class RoadCut {
                 if(edge.form()!=null&&edge.form().kind()==RoadForm.Kind.ACCESS_LINK&&!s.roof&&rise<=0)continue;
                 double thickness=rise+(bore?0:RoadEnvelope.THICKNESS);
                 var run=new RoadFixtures.Lining(s.from,s.to,offset-width/2,offset+width/2,
-                        prev==null||(side<0?prev.left:prev.right)<=0,next==null||(side<0?next.left:next.right)<=0,bore);
+                        prev==null||(side<0?prev.left:prev.right)<=0,next==null||(side<0?next.left:next.right)<=0,bore,!railway&&!bore);
                 parts.add(new RoadFixtures.Part(new Point3(pa.x(),topA-thickness,pa.z()),new Point3(pb.x(),topB-thickness,pb.z()),
                     width,thickness,concrete,true,true,ra,rb,RoadFixtures.Surface.CONCRETE).withLining(run));
             }
             if(!s.roof){runEnd=-1;continue;}
             if(!railway)crown=lightingRibs(crown,half);
+            if(divider!=null){
+                var begin=a;
+                if(!wallCuts.isEmpty())for(double d:wallCuts.subSet(s.from,false,s.to,false)){
+                    if(d-begin.length()<1e-7||s.to-d<1e-7)continue;
+                    var end=path.station(d);
+                    if(divider.active(edge,path,(begin.length()+d)/2))parts.add(divider.panel(begin,end,crown,concrete));
+                    begin=end;
+                }
+                if(divider.active(edge,path,(begin.length()+s.to)/2))parts.add(divider.panel(begin,b,crown,concrete));
+            }
             for(int i=1;i<crown.size();i++){
                 var l=crown.get(i-1);var r=crown.get(i);double at=(l.x+r.x)/2,y=(r.y+l.y)/2,width=r.x-l.x;
                 if(edge.structure()==RoadGraph.Structure.ROUND_TUNNEL&&y<s.clearance&&!(at<0?edge.rail().fittings().leftFence():edge.rail().fittings().rightFence()))continue;

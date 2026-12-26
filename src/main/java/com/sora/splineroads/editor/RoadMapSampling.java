@@ -134,7 +134,17 @@ public final class RoadMapSampling {
             if(g!=null){if(!Objects.equals(seen.put(key,g.stamp),g.stamp))scene.modified.set(true);}
             else if(scene.ready&&seen.remove(key)!=null)scene.modified.set(true);
         }
-        var state=g==null?null:g.tile().at(p.getX(),p.getY(),p.getZ());
+        BlockState state = null;
+        if (g != null) {
+            var tile = g.tile();
+            int column = (p.getZ() & 15) * 16 + (p.getX() & 15);
+            var overlay = tile.overlay(column);
+            if (overlay != null && p.getY() == Math.max(tile.tops[column],
+                    c.getHeight(Heightmap.Types.WORLD_SURFACE, p.getX() & 15, p.getZ() & 15))) {
+                state = overlay;
+                if (MEASURE) count((world ? "world layer " : "mini layer ") + state.getBlock().getDescriptionId());
+            } else state = tile.at(p.getX(), p.getY(), p.getZ());
+        }
         if(state!=null){if(MEASURE)count((world?"world ":"mini ")+state.getBlock().getDescriptionId());return state;}
         var actual=c.getBlockState(p);
         return RoadCollisionBlocks.isDeck(actual)||actual.is(RoadCollisionBlocks.DRY_LINING.get())?Blocks.AIR.defaultBlockState():actual;

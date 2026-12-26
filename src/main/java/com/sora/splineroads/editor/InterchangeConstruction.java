@@ -192,8 +192,10 @@ final class InterchangeConstruction implements AutoCloseable {
                 if(!job.terrainPlan.advance())return false;
                 var live=job.terrainPlan.result();
                 if(!change.previous().equals(live.previous())||!change.next().equals(live.next())||
-                        !sameOwners(change.shared(),live.shared()))
+                        !sameOwners(change.shared(),live.shared())){
+                    if ((!forward || job.historyRecorded) && job.terrainPlan.retryHistoricalFootings()) return false;
                     throw new IllegalStateException("方块或所有权在预览后变化；请重新预览立交");
+                }
             }
             validated=System.nanoTime();
         }

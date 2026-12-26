@@ -162,13 +162,14 @@ final class InterchangeFoundations {
         var revised=new HashMap<UUID,SpatialRoads.Geometry>();
         var cuts=new HashMap<UUID,List<TerrainEdits.Delta>>();
         var original=new TerrainEdits.Ownership(store.terrain).positions();
+        var natural=TerrainEdits.originalView(store.terrain,settled.before(),original,pos->{
+            if(!level.hasChunkAt(pos))throw new BuildWorkload.NeedsChunks(pos);
+            return TerrainEdits.State.at(level,pos);
+        });
         for(int i=0;i<settled.after().size();i++){
             var road=settled.after().get(i);if(road==change.after().get(i))continue;
             var id=road.edge().id();var g=geometry.get(id).withSupports(road);
-            var deltas=TerrainEdits.plan(player,g,pos->{
-                if(!level.hasChunkAt(pos))throw new BuildWorkload.NeedsChunks(pos);
-                return TerrainEdits.originalAt(original,pos,TerrainEdits.State.at(level,pos));
-            });
+            var deltas=TerrainEdits.plan(player,g,natural);
             revised.put(id,g);cuts.put(id,deltas);
         }
         var owners=new HashMap<>(store.terrain);

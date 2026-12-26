@@ -1,5 +1,6 @@
 package com.sora.splineroads.editor;
 
+import com.sora.splineroads.graph.ForceBuild;
 import com.sora.splineroads.RoadCollisionBlocks;
 import com.sora.splineroads.editor.BakedRoadDecks.Preparation;
 import com.sora.splineroads.editor.EditHistory.Change;
@@ -57,7 +58,12 @@ final class ZoneRoadwork implements AutoCloseable {
          this.layout = CompletableFuture.completedFuture(saved);
       } else {
          List<Segment> roads = store.graph.edges().stream().map(e -> store.graph.segment(e.id())).toList();
-         this.layout = CompletableFuture.supplyAsync(() -> EstateRoads.planSelected(owner, lot, roads, streets));
+         boolean forced = ForceBuild.enabled();
+         this.layout = CompletableFuture.supplyAsync(() -> {
+            try (var policy = ForceBuild.scope(forced)) {
+               return EstateRoads.planSelected(owner, lot, roads, streets);
+            }
+         });
       }
    }
 
@@ -402,7 +408,7 @@ final class ZoneRoadwork implements AutoCloseable {
             combined.add(old);
             continue;
          }
-         if (!old.after().equals(d.after())
+         if (!ForceBuild.enabled() && !old.after().equals(d.after())
                && !old.after().block().isAir()
                && (!RoadCollisionBlocks.isDeck(d.after().block()) || d.pos().getY() >= doorY)) {
             throw new IllegalArgumentException("园区铺装与接路相交 · " + d.pos().toShortString());

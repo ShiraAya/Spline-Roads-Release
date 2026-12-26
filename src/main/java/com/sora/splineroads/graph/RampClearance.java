@@ -31,11 +31,13 @@ final class RampClearance {
 
     static double[] solve(RoadGraph.Segment draft,List<Point3> points,RoadRibbon footprint,double[] distance,double[] desired,int lead,int tail,
                           Set<Integer> anchors,boolean hasAuthored,LaneJunctions.Target from,LaneJunctions.Target to,RampRouting.ClearanceSurvey survey,Set<RoadEnvelope.Deck> required){
+        if (ForceBuild.enabled()) return desired.clone();
         return new RampClearance(draft,points,footprint,distance,desired,lead,tail,anchors,hasAuthored,from,to,survey,required).solve();
     }
     /** Check world/terrain and non-geometric constraints; exact edited deck faces are checked by the caller. */
     static boolean preferredLimitsFeasible(RoadGraph.Segment draft,List<Point3> points,RoadRibbon footprint,double[] distance,double[] desired,int lead,int tail,
                           Set<Integer> anchors,boolean hasAuthored,LaneJunctions.Target from,LaneJunctions.Target to,RampRouting.ClearanceSurvey survey,Set<RoadEnvelope.Deck> required){
+        if (ForceBuild.enabled()) return true;
         RampRouting.ClearanceSurvey limitsOnly=(p,r,y)->{
             var raw=survey.sample(p,r,y);
             return new RampRouting.Clearance(raw.minY(),raw.maxY(),raw.terrainFloor(),raw.excavatable(),
