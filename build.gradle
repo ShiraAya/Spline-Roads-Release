@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'com.sora.splineroads'
-version = '3.1.0-1.21.1-neoforge-beta'
+version = '3.1.1'
 base { archivesName = 'splineroads' }
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 tasks.withType(JavaCompile).configureEach {
@@ -38,6 +38,7 @@ dependencies {
 }
 
 tasks.named('jar', Jar) {
+    archiveClassifier = '1.21.1-neoforge-beta'
     from('THIRD_PARTY_NOTICES.md') { into 'META-INF' }
     from('THIRD_PARTY_LICENSES') { into 'META-INF/licenses' }
     manifest { attributes 'Implementation-Version': project.version }

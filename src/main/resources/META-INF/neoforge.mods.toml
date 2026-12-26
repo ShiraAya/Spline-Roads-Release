@@ -3,11 +3,11 @@ loaderVersion="[4,5)"
 license="Spline Roads Non-Commercial License"
 [[mods]]
 modId="splineroads"
-version="3.1.0-1.21.1-neoforge-beta"
-displayName="Spline Roads · 规划 2.6 + 地铁 1.2 (NeoForge Beta)"
+version="3.1.1"
+displayName="Spline Roads (NeoForge Beta)"
 logoFile="splineroads-logo.png"
 authors="Sora"
-description='''城市道路网络编辑器 3.1.0 · NeoForge 1.21.1 Beta。'''
+description='''城市道路网络编辑器 3.1.1 · NeoForge 1.21.1 Beta。'''
 [[dependencies.splineroads]]
 modId="neoforge"
 type="required"

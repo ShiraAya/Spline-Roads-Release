@@ -16,7 +16,14 @@ public final class BridgeDesign {
         public final String label;
         Extension(String label){this.label=label;}
     }
-    public record Settings(Type type,double span,double rise,double maxGrade,double tunnelDepth,Extension extension){
+    public record Settings(Type type,double span,double rise,double maxGrade,double tunnelDepth,Extension extension,boolean tunnelWall){
+        // Retain the descriptor used by older callers and profiles.
+        public Settings(Type type,double span,double rise,double maxGrade,double tunnelDepth,Extension extension){
+            this(type,span,rise,maxGrade,tunnelDepth,extension,false);
+        }
+        public Settings withTunnelWall(boolean enabled){
+            return enabled==tunnelWall?this:new Settings(type,span,rise,maxGrade,tunnelDepth,extension,enabled);
+        }
         public Settings(Type type,double span,double rise,double maxGrade,double tunnelDepth){this(type,span,rise,maxGrade,tunnelDepth,Extension.OFF);}
         public Settings(Type type,double span,double rise,double maxGrade){this(type,span,rise,maxGrade,0);}
         public static final Settings DEFAULT=new Settings(Type.STANDARD,24,0,0);
@@ -28,6 +35,23 @@ public final class BridgeDesign {
         public double girderDepth(){
             return switch(type){case STANDARD->0;case BEAM->.7;case OVERPASS->.9;default->1.2;};
         }
+    }
+    /** A wall edit is local to a surveyed bore. Re-fitting its selected middle piece
+     * would apply the original dip a second time and move the shared approach nodes. */
+    public static List<RoadGraph.Segment> prepareEdit(List<RoadGraph.Segment> ordered, RoadGraph graph){
+        boolean changed=false;
+        var preserved=new ArrayList<RoadGraph.Segment>(ordered.size());
+        for(var proposed:ordered){
+            var next=proposed.edge();
+            var installed=graph.segment(next.id());
+            if(installed==null||!next.structure().tunnel()||installed.edge().structure()!=next.structure())return prepare(ordered);
+            var old=installed.edge();
+            var design=next.profile().bridge();
+            if(!old.profile().bridge().withTunnelWall(design.tunnelWall()).equals(design))return prepare(ordered);
+            changed|=old.profile().bridge().tunnelWall()!=design.tunnelWall();
+            preserved.add(new RoadGraph.Segment(installed.start(),installed.end(),old.withProfile(old.profile().withBridge(design))));
+        }
+        return changed?List.copyOf(preserved):prepare(ordered);
     }
     private static final RoadFixtures.Surface CONCRETE=RoadFixtures.Surface.CONCRETE,METAL=RoadFixtures.Surface.METAL;
     private static final int GRAY=0xffb6bbbe,STEEL=0xffa6b4bd,ARCH=0xffac7464;

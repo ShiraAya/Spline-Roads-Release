@@ -78,6 +78,11 @@ final class StreetLighting {
             for(var site:candidates){
                 boolean onPaving=seats!=null&&seats.bears(site.foot());
                 var lamp=site.origin()!=null||onPaving?site:supportedLight(level,blocks,geometry,site);
+                // Automatic slots retain normal spacing. An explicitly moved lamp
+                // survives a forced crossing even when it overlaps a new fixture.
+                if(lamp.origin()!=null&&ForceBuild.enabled()){
+                    sites.add(new Placed(lamp,geometry.ribbon()));placed.add(lamp);continue;
+                }
                 var foot=lamp.foot();double distance=Math.min(12,spacing*.45);
                 for(var neighbor:store.spatial.query(foot.x()-32,foot.z()-32,foot.x()+32,foot.z()+32)){
                     var key=neighbor.segment().edge().id();

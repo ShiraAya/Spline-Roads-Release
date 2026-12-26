@@ -1,5 +1,6 @@
 package com.sora.splineroads.editor;
 
+import com.sora.splineroads.graph.ForceBuild;
 import com.mojang.logging.LogUtils;
 import com.sora.splineroads.RoadCollisionBlocks;
 import com.sora.splineroads.graph.BridgePiers;
@@ -48,7 +49,6 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
-import net.neoforged.fml.ModList;
 import org.slf4j.Logger;
 
 final class MetroJobs {
@@ -281,7 +281,7 @@ final class MetroJobs {
 
    private static void requireMtr() {
       if (!MetroBridge.available()) {
-         throw new IllegalArgumentException("地铁工具需要 MTR 4.1.0-beta.2（NeoForge 1.21.1）");
+         throw new IllegalArgumentException(MetroBridge.REQUIRED);
       }
    }
 
@@ -344,7 +344,7 @@ final class MetroJobs {
    void preview(ServerPlayer player, CompoundTag input) {
       this.cancel(player);
       MetroPlan.Request request = this.resolve(MetroPlan.Request.read(input.getCompound("Metro")));
-      if (request.mode() != MetroPlan.Mode.SINGLE || ModList.get().isLoaded("mtr")) {
+      if (request.mode() != MetroPlan.Mode.SINGLE || request.siding() != null) {
          requireMtr();
       }
 
@@ -369,10 +369,10 @@ final class MetroJobs {
    void commit(ServerPlayer p, GraphStorage store, CompoundTag t) {
       this.available(p, store);
       MetroJobs.Review r = this.reviews.get(p.getUUID());
-      if (r != null && r.approved && t.hasUUID("MetroToken") && r.id.equals(t.getUUID("MetroToken"))) {
+      if (r != null && r.approved && r.forced == ForceBuild.enabled() && t.hasUUID("MetroToken") && r.id.equals(t.getUUID("MetroToken"))) {
          Path path = MetroPage.path(p.serverLevel(), r.id);
          this.reviews.remove(p.getUUID());
-         this.build = new MetroJobs.Build(p, r.id, t.getLong("Request"), false, false, CompletableFuture.supplyAsync(() -> r.page.prepare(path, false), WORK));
+         this.build = new MetroJobs.Build(p, r.id, t.getLong("Request"), false, false, CompletableFuture.supplyAsync(() -> r.page.prepare(path, false, r.forced), WORK));
       } else {
          throw new IllegalArgumentException("地铁方案已变化，请重新预览");
       }
@@ -390,7 +390,9 @@ final class MetroJobs {
       } else {
          this.available(p, store);
          Path path = MetroPage.path(p.serverLevel(), id);
-         this.build = new MetroJobs.Build(p, id, request, true, undo, CompletableFuture.supplyAsync(() -> MetroPage.read(path, undo), WORK));
+         // Capture the approved historical policy before leaving the server thread.
+         boolean forced = ForceBuild.enabled();
+         this.build = new MetroJobs.Build(p, id, request, true, undo, CompletableFuture.supplyAsync(() -> MetroPage.read(path, undo, forced), WORK));
          return true;
       }
    }
@@ -429,7 +431,7 @@ final class MetroJobs {
          if (this.build != null) {
             MetroJobs.Build job = this.build;
 
-            try {
+            try (var policy = ForceBuild.scope(job.forced)) {
                job.tick(world, store, job.player(world));
             } catch (LinkageError | RuntimeException var10) {
                if (this.build == job) {
@@ -449,6 +451,7 @@ final class MetroJobs {
                if (p != null && (!review.approved || world.getGameTime() - review.touched <= 12000L)) {
                   if (!review.approved) {
                      try {
+                        if (review.forced != ForceBuild.enabled()) throw new IllegalArgumentException("强制建造设置已变化，请重新预览");
                         review.advance(world, store, p);
                      } catch (LinkageError | RuntimeException var8) {
                         review.release(world);
@@ -486,8 +489,12 @@ final class MetroJobs {
    }
 
    void reconcile(MetroPage page, boolean wanted) {
+      this.reconcile(page, wanted, false);
+   }
+
+   void reconcile(MetroPage page, boolean wanted, boolean forced) {
       if (!page.plan().markers()) {
-         this.repair = new MetroJobs.Repair(page, wanted);
+         this.repair = new MetroJobs.Repair(page, wanted, forced);
       }
    }
 
@@ -495,7 +502,7 @@ final class MetroJobs {
       MetroJobs.Repair rec = this.repair;
       MetroPage page = rec.page;
       if (world.getGameTime() >= rec.retry) {
-         try {
+         try (var policy = ForceBuild.scope(rec.forced)) {
             if (rec.installed == null) {
                rec.installed = MetroBridge.installed(world, page.id(), page.plan());
             }
@@ -547,6 +554,7 @@ final class MetroJobs {
          CompoundTag t = this.repair.page.plan().save();
          t.putUUID("Id", this.repair.page.id());
          t.putBoolean("Wanted", this.repair.wanted);
+         if (this.repair.forced) t.putBoolean("MetroForced", true);
          t.putLongArray("Footprint", this.repair.page.footprint().stream().mapToLong(BlockPos::asLong).toArray());
          root.put("MetroRecovery", t);
       }
@@ -572,7 +580,7 @@ final class MetroJobs {
             footprint.add(BlockPos.of(pos));
          }
 
-         this.reconcile(new MetroPage(t.getUUID("Id"), MetroPlan.read(t), List.of(), footprint, List.of()), t.getBoolean("Wanted"));
+         this.reconcile(new MetroPage(t.getUUID("Id"), MetroPlan.read(t), List.of(), footprint, List.of()), t.getBoolean("Wanted"), t.getBoolean("MetroForced"));
       }
    }
 
@@ -614,6 +622,9 @@ final class MetroJobs {
       }
 
       void checkPlayerSpace(ServerLevel level) {
+         // Occupied space is part of the authorized placement policy.
+         // Player permissions and live before-images are still checked.
+         if (this.forced) return;
          Set<BlockPos> cells = this.ready.page().footprint();
 
          for (ServerPlayer player : level.players()) {
@@ -838,7 +849,7 @@ final class MetroJobs {
             Path path = MetroPage.path(level, this.id);
             Map<BlockPos, TerrainEdits.State> captured = Map.copyOf(this.attached);
             this.attached.clear();
-            this.receipt = CompletableFuture.supplyAsync(() -> original.recordPlates(path, captured), MetroJobs.WORK);
+            this.receipt = CompletableFuture.supplyAsync(() -> original.recordPlates(path, captured, this.forced), MetroJobs.WORK);
          } else if (!this.undo && this.mutation == null && !page.plan().markers()) {
             MetroJobs.checkSiding(level, page.plan());
             this.mutation = MetroBridge.apply(level, this.id, page.plan(), false, false, page.footprint());
@@ -909,7 +920,7 @@ final class MetroJobs {
             try {
                TerrainJournal.recover(level, store, this.written);
                if (this.mutation != null && this.mutation.isDone() && !this.mutation.isCompletedExceptionally()) {
-                  MetroJobs.this.repair = new MetroJobs.Repair(this.ready.page(), this.undo);
+                  MetroJobs.this.reconcile(this.ready.page(), this.undo, this.forced);
                   store.setDirty();
                }
             } catch (LinkageError | RuntimeException var5) {
@@ -1061,6 +1072,7 @@ final class MetroJobs {
    }
 
    abstract static class Operation {
+      final boolean forced = ForceBuild.enabled();
       final UUID owner;
       final UUID id;
       final long request;
@@ -1122,11 +1134,17 @@ final class MetroJobs {
    private static final class Repair {
       final MetroPage page;
       final boolean wanted;
+      final boolean forced;
       CompletableFuture<Boolean> installed;
       CompletableFuture<Void> transfer;
       long retry;
 
       Repair(MetroPage page, boolean wanted) {
+         this(page, wanted, false);
+      }
+
+      Repair(MetroPage page, boolean wanted, boolean forced) {
+         this.forced = forced;
          this.page = page;
          this.wanted = wanted;
       }
@@ -1152,7 +1170,9 @@ final class MetroJobs {
          var solver = this.fitSupports;
          Set<BlockPos> forbidden = new HashSet<>(this.feet.reservedRoad);
          forbidden.addAll(this.feet.rejected);
-         this.geometry = CompletableFuture.supplyAsync(() -> solver.apply(forbidden), MetroJobs.WORK);
+         this.geometry = CompletableFuture.supplyAsync(() -> {
+            try (var policy = ForceBuild.scope(this.forced)) { return solver.apply(forbidden); }
+         }, MetroJobs.WORK);
       }
 
       boolean fitStreet(MetroJobs.Shape g, GraphStorage store) {
@@ -1236,9 +1256,13 @@ final class MetroJobs {
          CompletableFuture<MetroPlan.Origin> origin = input.mode() == MetroPlan.Mode.EXTEND
             ? MetroBridge.origin(level, input)
             : CompletableFuture.completedFuture(null);
-         boolean markers = !ModList.get().isLoaded("mtr");
+         boolean markers = !MetroBridge.available();
          this.geometry = angle.thenCombineAsync(
-            origin, (value, base) -> MetroJobs.shape(snapshot.fit(), value, this.owner, this.id, base, markers), MetroJobs.WORK
+            origin, (value, base) -> {
+               try (var policy = ForceBuild.scope(this.forced)) {
+                  return MetroJobs.shape(snapshot.fit(), value, this.owner, this.id, base, markers);
+               }
+            }, MetroJobs.WORK
          );
       }
 
@@ -1285,8 +1309,10 @@ final class MetroJobs {
                this.feet = null;
                if (!roads.equals(g.roads)) {
                   this.geometry = CompletableFuture.supplyAsync(() -> {
-                     MetroWorks.Layout layout = MetroWorks.layout(g.plan, roads);
-                     return new MetroJobs.Shape(g.plan, layout, MetroJobs.chunks(g.plan, layout.blocks().keySet()), roads);
+                     try (var policy = ForceBuild.scope(this.forced)) {
+                        MetroWorks.Layout layout = MetroWorks.layout(g.plan, roads);
+                        return new MetroJobs.Shape(g.plan, layout, MetroJobs.chunks(g.plan, layout.blocks().keySet()), roads);
+                     }
                   }, MetroJobs.WORK);
                   return;
                }

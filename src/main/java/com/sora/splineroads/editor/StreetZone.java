@@ -1,5 +1,6 @@
 package com.sora.splineroads.editor;
 
+import com.sora.splineroads.graph.ForceBuild;
 import com.sora.splineroads.editor.BuildWorkload.NeedsChunks;
 import com.sora.splineroads.editor.SpatialRoads.Geometry;
 import com.sora.splineroads.graph.Point3;
@@ -45,6 +46,11 @@ public final class StreetZone {
       ServerLevel level = player.serverLevel();
       UUID key = player.getUUID();
       Map<UUID, StreetZone.Survey> active = store.surveys.surveys;
+      StreetZone.Survey priorReview = active.get(key);
+      if (priorReview != null && priorReview.policy != BuildPolicy.revision()) {
+         priorReview.release(level);
+         active.remove(key);
+      }
       StreetZone.Survey old = active.get(key);
       if (old != null && !old.future.isDone()) {
          throw new IllegalArgumentException("正在切分地块，请稍候");
@@ -155,7 +161,7 @@ public final class StreetZone {
 
    static void commit(ServerPlayer player, GraphStorage store, CompoundTag t) {
       StreetZone.Survey review = store.surveys.surveys.get(player.getUUID());
-      if (review == null || !review.ready || !t.hasUUID("ZoneToken") || !review.token.equals(t.getUUID("ZoneToken"))) {
+      if (review == null || review.policy != BuildPolicy.revision() || !review.ready || !t.hasUUID("ZoneToken") || !review.token.equals(t.getUUID("ZoneToken"))) {
          throw new IllegalArgumentException("请先预览地块");
       } else if (store.graph.revision() != review.revision) {
          throw new IllegalArgumentException("路网已更改，请重新预览");
@@ -197,6 +203,10 @@ public final class StreetZone {
             if (player == null || player.serverLevel() != level) {
                s.release(level);
                it.remove();
+            } else if (s.policy != BuildPolicy.revision()) {
+               s.release(level);
+               it.remove();
+               if (!s.ready) EditorNetwork.tell(player, s.reply("强制建造设置已变化，请重新预览"));
             } else if (!s.ready && s.future.isDone()) {
                try {
                   if (store.graph.revision() != s.revision) {
@@ -284,6 +294,9 @@ public final class StreetZone {
             // A pre-existing sign can match the block and orientation but have
             // different text. Treat that change as part of the same undo page.
             if (before.block() != state || data != null && !data.equals(before.data())) {
+               if (ForceBuild.enabled() && (before.block().is(Blocks.BEDROCK)
+                     || com.sora.splineroads.RoadCollisionBlocks.isDeck(before.block())
+                     || before.block().is(Blocks.LIGHT) && TerrainEdits.roadLight(GraphStorage.stored(level),pos))) return;
                if (before.block().is(Blocks.BEDROCK)) throw new IllegalArgumentException("基岩 · " + pos.toShortString());
                edits.add(new TerrainEdits.Delta(pos, before, new TerrainEdits.State(state, data)));
             }
@@ -1079,6 +1092,7 @@ public final class StreetZone {
       private final ZoneSurface.Progress topo = new ZoneSurface.Progress();
       final long request;
       final long revision;
+      final long policy = BuildPolicy.revision();
       final UUID token = UUID.randomUUID();
       final CompletableFuture<StreetZone.Plan> future;
       final StreetZone.Request input;

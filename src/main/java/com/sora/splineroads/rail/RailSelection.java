@@ -23,7 +23,7 @@ public final class RailSelection {
         return bed.points().get(start?0:bed.points().size()-1);
     }
     record Request(String dimension,List<Pair> pairs,CompletableFuture<List<RoadGraph.RailPath>> result) {}
-    public static boolean mtrAvailable(){return ModList.get().isLoaded("mtr");}
+    public static boolean mtrAvailable(){return com.sora.splineroads.editor.MetroBridge.available();}
     public static boolean createAvailable(){return ModList.get().isLoaded("create") && CreateTracks.available();}
     public static boolean available(){return mtrAvailable() || createAvailable();}
     public static boolean createNode(Block block){return createAvailable()&&CreateTracks.node(block);}

@@ -1,5 +1,6 @@
 package com.sora.splineroads.editor;
 
+import com.sora.splineroads.graph.ForceBuild;
 import com.sora.splineroads.graph.RoadGraph;
 import java.util.*;
 import net.minecraft.nbt.*;
@@ -7,7 +8,10 @@ import net.minecraft.core.BlockPos;
 
 /** Each history step retains authored values only; cached meshes and live world objects stay out of NBT. */
 final class EditHistory {
-    record Change(UUID id,List<RoadGraph.Segment> before,List<RoadGraph.Segment> after,TerrainEdits.Ownership previous,TerrainEdits.Ownership next,TerrainEdits.Ownership shared,Set<BlockPos> retained,SurfaceDecorations.Edit decoration){
+    record Change(UUID id,List<RoadGraph.Segment> before,List<RoadGraph.Segment> after,TerrainEdits.Ownership previous,TerrainEdits.Ownership next,TerrainEdits.Ownership shared,Set<BlockPos> retained,SurfaceDecorations.Edit decoration,boolean forced){
+        Change(UUID id,List<RoadGraph.Segment> before,List<RoadGraph.Segment> after,TerrainEdits.Ownership previous,TerrainEdits.Ownership next,TerrainEdits.Ownership shared,Set<BlockPos> retained,SurfaceDecorations.Edit decoration){
+            this(id,before,after,previous,next,shared,retained,decoration,ForceBuild.enabled());
+        }
         Change(UUID id,List<RoadGraph.Segment> before,List<RoadGraph.Segment> after,TerrainEdits.Ownership previous,TerrainEdits.Ownership next,TerrainEdits.Ownership shared,Set<BlockPos> retained){
             this(id,before,after,previous,next,shared,retained,null);
         }
@@ -24,7 +28,7 @@ final class EditHistory {
         Change {before=List.copyOf(before);after=List.copyOf(after);retained=Set.copyOf(retained);
             if(!retained.isEmpty()&&(!after.isEmpty()||!next.entries().isEmpty()))throw new IllegalArgumentException("保留外部方块仅适用于撤销新增道路");
         }
-        Change reverse(){return new Change(id,after,before,next,previous,shared,Set.of(),decoration==null?null:decoration.reverse());}
+        Change reverse(){return new Change(id,after,before,next,previous,shared,Set.of(),decoration==null?null:decoration.reverse(),forced);}
     }
     private static final class Book{
         final Deque<Change> undo=new ArrayDeque<>(),redo=new ArrayDeque<>();
@@ -146,6 +150,7 @@ final class EditHistory {
         var out=new ListTag();for(var c:list){
             var t=new CompoundTag();t.putUUID("Id",c.id);t.put("Before",writeSegments(c.before));t.put("After",writeSegments(c.after));
             t.put("PreviousTerrain",c.previous.save());t.put("NextTerrain",c.next.save());t.put("SharedTerrain",c.shared.save());
+            if(c.forced)t.putBoolean("Forced",true);
             if(c.decoration!=null)t.put("Decoration",c.decoration.save());
             if(!c.retained.isEmpty())t.putLongArray("RetainedBlocks",c.retained.stream().mapToLong(BlockPos::asLong).toArray());out.add(t);
         }return out;
@@ -159,6 +164,6 @@ final class EditHistory {
     static void readSteps(ListTag list,Collection<Change> out){
         for(var entry:list){var t=(CompoundTag)entry;out.add(new Change(t.getUUID("Id"),segments(t,"Before"),segments(t,"After"),
             TerrainEdits.Ownership.read(t.getList("PreviousTerrain",Tag.TAG_COMPOUND)),TerrainEdits.Ownership.read(t.getList("NextTerrain",Tag.TAG_COMPOUND)),TerrainEdits.Ownership.read(t.getList("SharedTerrain",Tag.TAG_COMPOUND)),
-            Arrays.stream(t.getLongArray("RetainedBlocks")).mapToObj(BlockPos::of).collect(java.util.stream.Collectors.toSet()),t.contains("Decoration")?SurfaceDecorations.Edit.read(t.getCompound("Decoration")):null));}
+            Arrays.stream(t.getLongArray("RetainedBlocks")).mapToObj(BlockPos::of).collect(java.util.stream.Collectors.toSet()),t.contains("Decoration")?SurfaceDecorations.Edit.read(t.getCompound("Decoration")):null,t.getBoolean("Forced")));}
     }
 }

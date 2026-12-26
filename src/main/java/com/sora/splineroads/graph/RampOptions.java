@@ -53,6 +53,7 @@ public record RampOptions(Exit exit, Entry entry, Connection connection) {
     /** The carriageways' order survives asymmetric sidewalks and any added outer bands.
      * Their absolute offset from the recentered cross section does not. */
     public static int outerSide(CrossSection profile,LaneTapers.Lane selected) {
+        if(Roundabouts.ring(profile))return Roundabouts.left(profile)?-1:1;
         var lanes=LaneTapers.lanes(profile);
         double same=lanes.stream().filter(l->l.flow()==selected.flow()).mapToDouble(LaneTapers.Lane::center).average().orElse(selected.center());
         var opposing=lanes.stream().filter(l->l.flow()!=selected.flow()).mapToDouble(LaneTapers.Lane::center).average();

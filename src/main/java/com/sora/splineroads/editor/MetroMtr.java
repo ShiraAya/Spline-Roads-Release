@@ -487,7 +487,7 @@ final class MetroMtr {
             while (var35.hasNext()) {
                Rail rail = (Rail)var35.next();
                MetroMtr.Contact contact = contacts.get(node);
-               if ((!undo || !this.rails.containsKey(rail.getHexId())) && (!node.equals(link) || rail != existing) && (contact == null || rail != contact.stub)
+               if ((!undo || !this.rails.containsKey(rail.getHexId())) && (!node.equals(link) || rail != existing) && (contact == null || rail != contact.stub && !com.sora.splineroads.graph.ForceBuild.enabled())
                   )
                 {
                   throw new IllegalArgumentException("节点已有其他 MTR 轨道 · " + xyz(node));
@@ -557,7 +557,7 @@ final class MetroMtr {
          }
       }
 
-      this.clearance(footprint, existing, siding, contacts.values());
+      if (!com.sora.splineroads.graph.ForceBuild.enabled()) this.clearance(footprint, existing, siding, contacts.values());
    }
 
    private void requireUnused(PathData edge) {

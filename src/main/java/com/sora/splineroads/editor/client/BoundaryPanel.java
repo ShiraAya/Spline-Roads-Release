@@ -81,7 +81,7 @@ final class BoundaryPanel {
     void draw(GuiGraphics g){
         int w=ui.logicalWidth(),half=w/2,x=w-178;
         g.fill(0,0,w,506,0xff26353d);g.fill(0,0,w,36,EditorStyle.PANEL);g.fill(0,454,w,506,EditorStyle.PANEL);
-        label(g,"SPLINE ROADS / 3.1.0",14,10,1.82f,EditorStyle.TEXT);
+        label(g,"SPLINE ROADS / 3.1.1",14,10,1.82f,EditorStyle.TEXT);
         label(g,"边界 / 地形",Math.min(274,w/3),12,1.35f,EditorStyle.TEXT);
         EditorStyle.box(g,10,48,w-20,396,EditorStyle.PANEL,EditorStyle.LINE);
         label(g,"自适应边界预览",22,61,1.6f,EditorStyle.TEXT);

@@ -1,5 +1,6 @@
 package com.sora.splineroads.editor;
 
+import com.sora.splineroads.graph.ForceBuild;
 import com.sora.splineroads.graph.BoundaryMesh;
 import com.sora.splineroads.graph.BridgeDesign;
 import com.sora.splineroads.graph.BridgePiers;
@@ -197,7 +198,7 @@ public final class SpatialRoads implements AutoCloseable {
    volatile VehicleCollisionTiles vehicles;
    private boolean templatePreview;
    static final SpatialRoads.Report REJECT = (id, v, label) -> {
-      throw new RoadEnvelope.Conflict(v, label);
+      if (!ForceBuild.enabled()) throw new RoadEnvelope.Conflict(v, label);
    };
 
    public SpatialRoads() {
@@ -3704,7 +3705,7 @@ public final class SpatialRoads implements AutoCloseable {
          path = this.applyPassages(id, s, path).withBranchSides(this.mainBranchSide(s, a), this.mainBranchSide(s, b));
          if (!s.edge().streetLights().isEmpty()) {
             RoadRibbon visiblePath = path;
-            List<StreetLights.Site> lights = s.edge().streetLights().stream().filter(site -> StreetLights.supportedMedian(s, visiblePath, site)).toList();
+            List<StreetLights.Site> lights = s.edge().streetLights().stream().filter(site -> site.forced() || StreetLights.supportedMedian(s, visiblePath, site)).toList();
             RoadGraph.Edge visible = g.presented().edge().withStreetLights(lights);
             if (visible != g.presented().edge()) {
                SpatialRoads.Geometry corrected = SpatialRoads.Geometry.of(s, new RoadGraph.Segment(s.start(), s.end(), visible));
@@ -5002,6 +5003,9 @@ public final class SpatialRoads implements AutoCloseable {
       Function<SpatialRoads.Geometry, List<RoadEnvelope.Deck>> pavement,
       SpatialRoads.ValidationSession validation
    ) {
+      // Ignore placement violations only. The caller still resolves topology,
+      // bakes collision geometry and authorizes every affected chunk.
+      if (ForceBuild.enabled()) return;
       SpatialRoads.Geometry geometry = validation.actual(input);
       SpatialRoads.Neighbors near = validation::at;
       boolean own = validation.checkedOwn.add(geometry.segment().edge().id());

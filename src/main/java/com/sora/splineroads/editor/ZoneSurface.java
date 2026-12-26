@@ -1,5 +1,6 @@
 package com.sora.splineroads.editor;
 
+import com.sora.splineroads.graph.ForceBuild;
 import com.sora.splineroads.editor.StreetZone.Lot;
 import com.sora.splineroads.editor.ParkingLayout.Bounds;
 import java.lang.ref.WeakReference;
@@ -190,8 +191,8 @@ final class ZoneSurface {
         }
         private void mix(long value){profile=(profile^value)*0x100000001b3L;}
         private void record(BlockPos pos,BlockState state){
-            if(state.is(Blocks.BEDROCK))throw new StreetZone.Facility("基岩不能挖除",pos);
-            if(state.is(Blocks.LIGHT)&&TerrainEdits.roadLight(store,pos))
+            if(state.is(Blocks.BEDROCK)&&!ForceBuild.enabled())throw new StreetZone.Facility("基岩不能挖除",pos);
+            if(state.is(Blocks.LIGHT)&&TerrainEdits.roadLight(store,pos)&&!ForceBuild.enabled())
                 throw new StreetZone.Facility("与 SR 道路光源重叠",pos);
             mix(pos.asLong());
             mix(names.computeIfAbsent(state,s->s.toString().hashCode()));
@@ -259,6 +260,7 @@ final class ZoneSurface {
             checkInfrastructure(floor,bottom,top);
         }
         private void checkInfrastructure(BlockPos floor,int bottom,int top){
+            if (ForceBuild.enabled()) return;
             int x=floor.getX(),z=floor.getZ();
             for(var site:sites){
                 var b=site.bounds();

@@ -1,6 +1,7 @@
 package com.sora.splineroads.editor;
 
 import com.sora.splineroads.graph.Point3;
+import com.sora.splineroads.graph.ForceBuild;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -52,7 +53,8 @@ public final class SurfaceDecorations {
             }
             required=Math.max(required,top-(shape.minY-y));
         }
-        return required-y>.4?null:new Point3(center.x(),required,center.z());
+        if(required-y>.4)return ForceBuild.enabled()?center:null;
+        return new Point3(center.x(),required,center.z());
     }
     public static String support(Level level,Point3 contact,Point3 eye){
         String id=ContinuousCollision.decorationSupport(level,contact,eye);
@@ -105,7 +107,7 @@ public final class SurfaceDecorations {
             if(seat==null||source.isEmpty()||!source.equals(t.getString("Support"))||Math.abs(seat.x()-foot.x())>1e-5||Math.abs(seat.z()-foot.z())>1e-5||
                     (t.getBoolean("Manual")?foot.y()<seat.y()-1e-5:Math.abs(seat.y()-foot.y())>1e-5))
                 throw new IllegalArgumentException("承托面已变化或装饰嵌入表面");
-            after=StreetDecor.block(t.getUUID("Id"),p.getUUID(),foot,t.getInt("Rotation"),snapshot.material(),!p.isCreative(),contact.y(),t.getBoolean("Manual"),t.getString("Support"),snapshot);
+            after=StreetDecor.block(t.getUUID("Id"),p.getUUID(),foot,t.getInt("Rotation"),snapshot.material(),!p.isCreative(),contact.y(),t.getBoolean("Manual"),t.getString("Support"),snapshot,ForceBuild.enabled());
         }else throw new IllegalArgumentException("未知的贴面装饰操作");
         boolean missing=before!=null&&(!registered(before.material)||before.paid&&before.snapshot!=null&&before.snapshot.paidItem(p.registryAccess()).isEmpty());
         var edit=new Edit(before,after,missing);apply(p,edit,true);
@@ -114,9 +116,14 @@ public final class SurfaceDecorations {
         reply.putString("Text",before==null?"已放置贴面装饰":missing?"已清除缺失材质装饰，无物品返还":"已拆除贴面装饰");
     }
     static void replay(ServerPlayer player,GraphStorage graph,EditHistory.Change change,boolean undo){
-        if(change.decoration().custom())StreetDecorStore.replayCustom(player,change.decoration());
-        else apply(player,change.decoration(),false);
-        graph.history.applied(player.getUUID(),undo);graph.setDirty();EditorServer.checkpoint(player,change);
+        // Removing a forced object can be an ordinary operation. Its inverse
+        // must be able to restore the original, server-recorded placement.
+        var target=change.decoration().after();
+        try(var scope=ForceBuild.scope(change.forced()||target!=null&&target.forced)){
+            if(change.decoration().custom())StreetDecorStore.replayCustom(player,change.decoration());
+            else apply(player,change.decoration(),false);
+            graph.history.applied(player.getUUID(),undo);graph.setDirty();EditorServer.checkpoint(player,change);
+        }
     }
     private static void checkReach(ServerPlayer p,Point3 at){
         if(p.isCreative())return;
@@ -141,7 +148,7 @@ public final class SurfaceDecorations {
         if(edit.before()!=null){
             if(existing==null||!StreetDecorStore.encode(existing).equals(StreetDecorStore.encode(item)))throw new IllegalArgumentException("装饰状态已改变");
         }else{
-            if(existing!=null||store.overlaps(item.bounds()))throw new IllegalArgumentException("这里已有设施");
+            if(existing!=null||!ForceBuild.enabled()&&store.overlaps(item.bounds()))throw new IllegalArgumentException("这里已有设施");
             var level=p.serverLevel();
             if(!first){
                 var contact=new Point3(item.foot.x(),item.supportY,item.foot.z());
@@ -149,7 +156,7 @@ public final class SurfaceDecorations {
                 if(support==null||!item.support.equals(support(level,contact,null))||(item.manual?item.foot.y()<support.y()-1e-5:Math.abs(item.foot.y()-support.y())>1e-5))
                     throw new IllegalArgumentException("原承托面已变化，无法恢复装饰");
             }
-            item.validatePlacement(shape->validateSpace(p,shape));
+            if(!ForceBuild.enabled())item.validatePlacement(shape->validateSpace(p,shape));
             if(exchange){
                 ItemStack payment=first?p.getMainHandItem():p.getInventory().items.stream().filter(s->ItemStack.isSameItemSameComponents(s,unit)).findFirst().orElse(ItemStack.EMPTY);
                 if(payment.isEmpty()||!ItemStack.isSameItemSameComponents(payment,unit))throw new IllegalArgumentException("需要 1 个原材料才能恢复装饰");

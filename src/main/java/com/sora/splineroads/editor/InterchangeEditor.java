@@ -279,7 +279,7 @@ final class InterchangeEditor {
         var extension=switch(bridge.extension()){case START->BridgeDesign.Extension.END;case END->BridgeDesign.Extension.START;default->bridge.extension();};
         return new CrossSection(section.id(),section.version(),bands,section.dashedCenter(),paint,section.roadClass(),section.medianConversion(),
             new StreetLights.Config(side,lights.spacing(),lights.sidewalk()),new BridgeDesign.Settings(bridge.type(),bridge.span(),bridge.rise(),
-            bridge.maxGrade(),bridge.tunnelDepth(),extension),section.speedLimit(),section.roadName());
+            bridge.maxGrade(),bridge.tunnelDepth(),extension,bridge.tunnelWall()),section.speedLimit(),section.roadName());
     }
     /** Cubic handles retain the surveyed grade as well as the horizontal heading. */
     static RoadCurve approach(Point3 from,Point3 to,Point3 departure,Point3 arrival){

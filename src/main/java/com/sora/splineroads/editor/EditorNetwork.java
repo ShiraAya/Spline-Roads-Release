@@ -17,7 +17,7 @@ import net.neoforged.neoforge.network.registration.HandlerThread;
 
 public final class EditorNetwork {
    private static final LatestPreviewWork PREVIEWS = new LatestPreviewWork();
-   private static final String VERSION = "3.1.0-neo-1";
+   private static final String VERSION = "3.1.1-neo-1";
    static final int COMMAND_LIMIT = 262144;
 
    public static void register(RegisterPayloadHandlersEvent event) {

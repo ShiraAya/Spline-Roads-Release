@@ -15,17 +15,22 @@ final class SignTextLayout {
     record Label(FormattedCharSequence glyphs,int width,int lineHeight,float inkWidth,float inkHeight,float x,float y){
         Label(FormattedCharSequence glyphs,int width,int lineHeight){this(glyphs,width,lineHeight,width,lineHeight,-width/2f,-lineHeight/2f);}
     }
+    // Use the game's own glyph format when a renderer batches vertices.
+    // This leaves no dependency on a specific Sodium/Embeddium writer ABI.
+    private static final boolean PACKED = net.neoforged.fml.ModList.get() != null &&
+            (net.neoforged.fml.ModList.get().isLoaded("sodium") || net.neoforged.fml.ModList.get().isLoaded("embeddium"));
+
     // Measure the exact baked quads, including font fallbacks, kerning/advance,
     // overhangs and descenders. This runs once per cached legend, never per frame.
     static Label measure(Font font,FormattedCharSequence glyphs){
-        var ink=new Bounds();
-        font.drawInBatch(glyphs,0,0,-1,false,new Matrix4f(),type->ink,Font.DisplayMode.NORMAL,0,0);
+        Bounds ink=PACKED?PackedSignBounds.measure(font,glyphs):new Bounds();
+        if(!PACKED)font.drawInBatch(glyphs,0,0,-1,false,new Matrix4f(),type->ink,Font.DisplayMode.NORMAL,0,0);
         int width=font.width(glyphs),height=font.lineHeight;
         if(ink.left>=ink.right||ink.top>=ink.bottom)return new Label(glyphs,width,height);
         return new Label(glyphs,width,height,(float)(ink.right-ink.left),Math.max(height,(float)(ink.bottom-ink.top)),
                 (float)(-.5*(ink.left+ink.right)),(float)(-.5*(ink.top+ink.bottom)));
     }
-    static final class Bounds implements VertexConsumer {
+    static class Bounds implements VertexConsumer {
         double left=Double.POSITIVE_INFINITY,right=-left,top=left,bottom=-left;
         public VertexConsumer addVertex(float x,float y,float z){
             left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);

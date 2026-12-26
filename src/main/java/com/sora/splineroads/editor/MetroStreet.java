@@ -106,7 +106,7 @@ final class MetroStreet {
    }
 
    void guard(BlockPos p, boolean link) {
-      if (this.intrudes(p)) {
+      if (!com.sora.splineroads.graph.ForceBuild.enabled() && this.intrudes(p)) {
          throw new MetroSurvey.Conflict(p, link ? "区间构件侵入 SR 道路或通行净空，请调整轨道高差或走向" : "SR 道路或通行净空，请调整入口位置或车站高差");
       }
    }
@@ -212,6 +212,7 @@ final class MetroStreet {
          }
 
          BlockPos p = this.stop.surface().relative(this.along, n).relative(this.right, side * width);
+         if (com.sora.splineroads.graph.ForceBuild.enabled()) return p;
          throw new MetroSurvey.Conflict(p, "默认楼梯范围有道路或设施，请在「出入口」指定路边空地");
       }
 

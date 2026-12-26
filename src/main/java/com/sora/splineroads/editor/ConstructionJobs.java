@@ -1,5 +1,6 @@
 package com.sora.splineroads.editor;
 
+import com.sora.splineroads.graph.ForceBuild;
 import com.sora.splineroads.RoadCollisionBlocks;
 import com.sora.splineroads.graph.BridgeDesign;
 import com.sora.splineroads.graph.CrossSection;
@@ -255,6 +256,7 @@ final class ConstructionJobs {
       ConstructionJobs.Inspection scan = this.inspections.get(player.getUUID());
       if (scan != null
          && scan.job.id.equals(id)
+         && scan.job.forced == ForceBuild.enabled()
          && scan.conflicts == 0
          && scan.job.phase == ConstructionJobs.Phase.REVIEW
          && scan.job.revision == store.graph.revision()) {
@@ -474,7 +476,7 @@ final class ConstructionJobs {
                if (preview || old.phase == ConstructionJobs.Phase.BUILD) {
                   if (!preview || old.revision == store.graph.revision()) {
                      CompoundTag previous = old.editRequest == null ? old.draftRequest : draftSignature(old.editRequest);
-                     if (sameDraft(input, previous) && (!preview || !old.paused || old.editRequest == null || !EditorServer.surveysTurn(old.editRequest))) {
+                     if ((!preview || old.forced == ForceBuild.enabled()) && sameDraft(input, previous) && (!preview || !old.paused || old.editRequest == null || !EditorServer.surveysTurn(old.editRequest))) {
                         boolean start = old.phase == ConstructionJobs.Phase.BUILD || !old.freeRampEdit() && input.getBoolean("ManualQueue");
                         old.requireCreationAllowed(store.graph);
                         if (preview && old.freeRampEdit()) {
@@ -607,6 +609,8 @@ final class ConstructionJobs {
       for (ConstructionJobs.Job existing : this.jobs.values()) {
          if (existing.owner.equals(player.getUUID())
             && edit.equals(existing.editRequest)
+            && (existing.phase != ConstructionJobs.Phase.PLAN && existing.phase != ConstructionJobs.Phase.REVIEW
+               || existing.forced == ForceBuild.enabled())
             && (existing.active() || existing.phase == ConstructionJobs.Phase.REVIEW)) {
             if (existing.freeRampEdit()
                && existing.applied == 0
@@ -804,6 +808,15 @@ final class ConstructionJobs {
          } else if (!op.equals("list")) {
             if (j == null) {
                throw new IllegalArgumentException("未找到施工任务");
+            }
+
+            // A visible old survey can still be reached by its job ID. Check
+            // here as well as at draft lookup, before the first world write.
+            // In-progress construction, cancellation and history keep their policy.
+            if (j.applied == 0 && (op.equals("reviewAgain") || op.equals("startDraft") || op.equals("build")
+                  || op.equals("resume") && j.phase == ConstructionJobs.Phase.PLAN && !j.buildWhenClear)
+                  && j.forced != ForceBuild.enabled()) {
+               throw new IllegalArgumentException("建造模式已改变，请重新预览");
             }
 
             switch (op) {
@@ -1038,7 +1051,7 @@ final class ConstructionJobs {
    private List<ConstructionJobs.Job> matching(ServerPlayer p, String group) {
       return this.jobs.values().stream().filter(j -> j.owner.equals(p.getUUID())).filter(j -> {
          return switch (group) {
-            case "queue" -> j.phase == ConstructionJobs.Phase.PLAN || j.phase == ConstructionJobs.Phase.REVIEW;
+            case "queue" -> j.forced == ForceBuild.enabled() && (j.phase == ConstructionJobs.Phase.PLAN || j.phase == ConstructionJobs.Phase.REVIEW);
             case "history" -> j.phase == ConstructionJobs.Phase.DONE || j.phase == ConstructionJobs.Phase.CANCELLED || !j.message.isEmpty();
             default -> true;
          };
@@ -1365,6 +1378,12 @@ final class ConstructionJobs {
    }
 
    private static void advanceCurrent(ServerLevel level, GraphStorage store, ServerPlayer p, ConstructionJobs.Job j) {
+      try (var policy = ForceBuild.scope(j.forced)) {
+         advanceAuthorized(level, store, p, j);
+      }
+   }
+
+   private static void advanceAuthorized(ServerLevel level, GraphStorage store, ServerPlayer p, ConstructionJobs.Job j) {
       if (TerrainJournal.advanceCheckpoint(level) && !j.paused && j.active()) {
          if (p.getUUID().equals(j.owner) && p.serverLevel() == level && p.isCreative() && p.mayBuild()) {
             long start = System.nanoTime();
@@ -1792,6 +1811,7 @@ final class ConstructionJobs {
 
                         EditHistory.Change observed = j.terrainPlan.result();
                         if (!observed.previous().equals(step.previous()) || !observed.next().equals(step.next()) || !observed.shared().equals(step.shared())) {
+                           if ((!forward || j.historyRecorded) && j.terrainPlan.retryHistoricalFootings()) return;
                            if (!TerrainResurvey.compatible(store, j, step, observed)) {
                               throw TerrainResurvey.changed(step,observed);
                            }
@@ -2089,6 +2109,7 @@ final class ConstructionJobs {
             t.putInt("RemovalCount", j.removalCount);
          }
 
+         if (j.forced) t.putBoolean("Forced", true);
          t.putBoolean("HistoryRecorded", j.historyRecorded);
          t.putLong("HistoryOrder", j.historyOrder);
          if (j.finished()) {
@@ -2167,6 +2188,7 @@ final class ConstructionJobs {
                j.removalCount = t.getInt("RemovalCount");
             }
 
+            j.forced = t.getBoolean("Forced");
             j.historyRecorded = t.getBoolean("HistoryRecorded");
             j.historyOrder = t.getLong("HistoryOrder");
             HistoryRetention.observe(j.historyOrder);
@@ -2256,6 +2278,7 @@ final class ConstructionJobs {
    }
 
    static final class Job {
+      boolean forced = ForceBuild.enabled();
       final UUID id;
       final UUID owner;
       final List<RoadGraph.Segment> sections;

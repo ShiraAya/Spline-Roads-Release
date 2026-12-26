@@ -5,6 +5,7 @@ import com.sora.splineroads.ParkingFloor.Finish;
 import com.sora.splineroads.editor.SurfaceDecorations;
 import com.sora.splineroads.editor.EditorNetwork;
 import com.sora.splineroads.editor.ParkingArea;
+import com.sora.splineroads.graph.ForceBuild;
 import com.sora.splineroads.editor.RoadAccess;
 import com.sora.splineroads.editor.ParkingLayout;
 import com.sora.splineroads.graph.RoadPaint;
@@ -114,7 +115,10 @@ final class ParkingPanel {
             var size=paving?null:new ParkingLayout.Size(value(0),value(1),value(2));
             if(selected()){
                 box=ParkingLayout.Bounds.of(start.getX(),start.getZ(),end.getX(),end.getZ());
-                if(!paving)lot=ParkingLayout.plan(box,size,direction);
+                if(!paving){
+                    lot=ParkingLayout.plan(box,size,direction);
+                    if(ForceBuild.enabled())box=new ParkingLayout.Bounds(lot.x(),lot.z(),lot.widthX(),lot.widthZ());
+                }
                 partial=new ParkingArea.Survey(0,0);advance();
             }
         }catch(IllegalArgumentException invalid){warning=invalid.getMessage();}

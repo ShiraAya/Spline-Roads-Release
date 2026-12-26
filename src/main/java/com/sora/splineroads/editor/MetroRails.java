@@ -61,6 +61,7 @@ final class MetroRails {
     /** Platform rail endpoints are ordered in service direction. MTR's
      * newPlatformRail and newTurnBackRail carry their own operational flags.
      * Only the common lead to the siding needs two-way ordinary running. */
+    static String railId(Span s){return rail(s).getHexId();}
     static Rail rail(Span s){
         var p=position(s.from());var q=position(s.to());
         var a=Angle.values()[s.angle1()];var b=Angle.values()[s.angle2()];

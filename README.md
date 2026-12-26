@@ -1,45 +1,33 @@
-# Spline Roads 3.1.0 · Minecraft 1.21.1 NeoForge Beta
+# Spline Roads 3.1.1 · Minecraft 1.21.1 NeoForge Beta
 
-按默认键 `P` 打开编辑器。创造模式提供路网、设施、划区、建筑和地铁等工具，生存模式打开贴面装饰工具。
-
-如果需要用 P 打开原版社交菜单，可在按键设置中为编辑器换一个键。
-
-## 下载安装包
-
-从 [GitHub Releases](https://github.com/ShiraAya/Spline-Roads-Release/releases) 选择与本分支匹配的 Beta JAR。不要把 GitHub 自动生成的 `Source code.zip` 放进 `mods`。
+在创造模式按 `P` 打开道路编辑器，使用道路、设施、划区、建筑和地铁工具。生存模式下同一按键打开贴面装饰工具。若要保留原版社交菜单的快捷键，可在按键设置中修改编辑器按键。
 
 ## 安装
 
-- 使用 Java 21、Minecraft Java 版 1.21.1 和 NeoForge 21.1.268。
-- 将 `splineroads-3.1.0-1.21.1-neoforge-beta.jar` 放入实例的 `mods`。每个实例只放一个 SR 文件，联机时客户端和服务端使用同一版本。
-- 这是独立的 Beta 移植。请先备份世界和实例根目录中的 `sr_buildings`，建议在新世界或副本中试用。未验证从 Minecraft 1.20.1 Forge 直接迁移世界。
-- Minecraft Transit Railway（MTR，NeoForge 4.1.0-beta.2）是可选模组。SR 用于建站台和连接轨道；装了对应版本的 MTR，SR 才能铺设 MTR 原生轨道。车厂和运营线路由玩家在 MTR 中创建。没装 MTR 时，SR 用原木标记轨道节点。Distant Horizons 为可选远景集成。以上模组均未包含在安装包内。
+使用 Java 21、Minecraft Java 版 1.21.1 和 NeoForge 21.1.268。从 [GitHub Releases](https://github.com/ShiraAya/Spline-Roads-Release/releases) 下载 `splineroads-3.1.1-1.21.1-neoforge-beta.jar`，放进实例的 `mods` 目录。客户端和服务端均只保留这一份 SR。安装前备份世界和实例目录下的 `sr_buildings`。请先在副本中试用，跨版本或跨加载器迁移存档未验证。
 
-## 已知功能差异
+## 本版变化
 
-- 未确认有被移除的 SR 独立工具。以下验证边界不表示对应功能未实现。
+- 在编辑器工具栏点 `›` 可以找到「强制建造」。新世界和没有该设置的旧世界默认关闭。创造模式下的单人世界房主或具备相应权限的管理员可以切换。设置随世界保存，所有玩家和维度共用。切换后需要重新预览并确认，历史操作按原施工模式恢复。
+- 强制建造允许冲突或重叠，可能覆盖方块、容器或让玩家被建筑围住。请先备份并清空施工范围，完成后关闭。权限、世界边界、输入有效性和原生轨道端点唯一性仍受检查。拆除重叠的停车场铺面时请先移除上层。
+- 公路结构设置选择「隧道」，可开启「双向中央墙」。默认沿用原截面。只有带顶盖且正反向车道分离的公路隧道会生成墙。改建旧路须先选中路段、预览改建并确认。
+- 道路预设支持按名称或 ID 搜索、收藏和查看最近使用。自定义预设保存在实例根目录 `sr_roads/` 下，首次迁移保留旧配置。
+- 修复隧道衔接缺块、自由匝道重复接入和自动立交连接问题，重做桥墩模型，修正设施文字排版。详见 [中英文更新说明](CHANGELOG.md)。
 
-## 已验证与待验证
+## 功能差异与可选集成
 
-本版已在本机离线专用服务器实测编辑器、道路建造、撤销/重做、住宅划区、无 MTR 时的独立站建设及停服重进恢复。未验证正版账号认证。
+与本轮 Forge 版相比，未发现明确缺少的 SR 独立工具。下列集成取决于第三方是否提供对应版本，所有第三方模组均需另装。
 
-- 已包含 MTR 接入；未验证装着 MTR 在游戏中铺轨并运行线路。原生轨道与线路采样已做独立测试。
-- 未验证 DH、外部光影和跨版本或跨加载器存档迁移。安装 Beta 前请备份或使用新世界。
+- Minecraft Transit Railway（MTR）使用 NeoForge 1.21.1 的 4.1.0-beta.1 或 beta.2，二选一。SR 可建站、铺设原生轨道并接轨。车厂与运营线路由玩家在 MTR 设置。没有可用的 MTR 时，独立站仍可建造，轨道节点使用原木标记。没有确认到适用于该平台的 MTR 3.x 发布包。
+- 现有 Xaero 地图采样、Distant Horizons 远景与机械动力选轨接入保留。第三方的每个版本组合并未逐一测试。
 
 ## 从源码构建
 
-在项目根目录使用 JDK 21，首次构建需要联网下载依赖。
+使用完整 JDK 21，在项目根目录执行 `./gradlew clean build`，Windows 使用 `gradlew.bat clean build`。首次构建需联网。安装包生成于 `build/libs/`。
 
-| 系统 | 构建命令 |
-| --- | --- |
-| Linux、macOS | `./gradlew clean build` |
-| Windows | `gradlew.bat clean build` |
+工程使用 Gradle Wrapper 8.14.3、ModDevGradle 2.0.151 和官方映射。Distant Horizons API 7.3.0 与 MTR 4.1.0-beta.2 仅用于编译。已有对应依赖时可添加 `-PdhCompileJar=/path/to/dh-api.jar` 和 `-PmtrCompileJar=/path/to/mtr.jar`。无需旧版 SR。
 
-Gradle Wrapper 固定为 8.14.3，使用 ModDevGradle 2.0.151 和官方映射。Distant Horizons API 7.3.0 和 MTR 4.1.0-beta.2 仅用于编译。若已有对应的 JAR，可以添加 `-PmtrCompileJar=/path/to/mtr.jar`、`-PdhCompileJar=/path/to/dh-api.jar`。构建产物位于 `build/libs/`。
-
-## 版本与来源
-
-基于 ShiraAya 的 [Spline Roads 3.1.0 正式版源码](https://github.com/ShiraAya/Spline-Roads-Release/commit/fd7fd797bd8246d6401029321740db1d73b6fde2) 移植。保留原版源码中从本项目已编译类按官方映射恢复的部分 Java 文件，构建无需旧版 SR。该分支适配了 NeoForge 事件与网络、保存接口、物品数据组件、渲染缓冲、编辑器相机和选装模组接口。
+本分支延续 [NeoForge 3.1.0](https://github.com/ShiraAya/Spline-Roads-Release/commit/307f8715e3c238e62ff039b85dfa7504c0775504) 的事件、网络、存储和渲染适配。保留[上游工程](https://github.com/ShiraAya/Spline-Roads-Release/commit/fd7fd797bd8246d6401029321740db1d73b6fde2)中从本项目已编译类按官方映射恢复的部分 Java 文件。
 
 ## License
 

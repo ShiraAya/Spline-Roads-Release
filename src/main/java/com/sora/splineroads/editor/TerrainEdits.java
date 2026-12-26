@@ -9,6 +9,7 @@ import com.sora.splineroads.editor.SpatialRoads.Geometry;
 import com.sora.splineroads.graph.CycleUnderpass;
 import com.sora.splineroads.graph.DeckColumnIndex;
 import com.sora.splineroads.graph.Footprint;
+import com.sora.splineroads.graph.ForceBuild;
 import com.sora.splineroads.graph.Point3;
 import com.sora.splineroads.graph.RailEmbankment;
 import com.sora.splineroads.graph.RoadCut;
@@ -16,6 +17,7 @@ import com.sora.splineroads.graph.Footprint.Cell;
 import com.sora.splineroads.graph.Footprint.Triangle;
 import com.sora.splineroads.graph.RoadCut.Cavity;
 import com.sora.splineroads.graph.RoadCut.Span;
+import com.sora.splineroads.graph.RoadEnvelope;
 import com.sora.splineroads.graph.RoadEnvelope.Conflict;
 import com.sora.splineroads.graph.RoadEnvelope.Deck;
 import com.sora.splineroads.graph.RoadFixtures.Lining;
@@ -199,8 +201,12 @@ final class TerrainEdits {
    static TerrainEdits.Ownership shared(
       Map<UUID, List<TerrainEdits.Delta>> owners, List<Segment> roads, Map<BlockPos, TerrainEdits.Delta> original, TerrainEdits.Ownership after
    ) {
-      if (owners.isEmpty()) return Ownership.EMPTY;
-      Map<BlockPos, TerrainEdits.Delta> used = after.positions();
+      boolean force = ForceBuild.enabled();
+      if (owners.isEmpty()) {
+         if (!force && after.entries.size() > 1) after.positions(false);
+         return Ownership.EMPTY;
+      }
+      Map<BlockPos, TerrainEdits.Delta> used = after.positions(force);
       Set<UUID> replacing = roads.stream().map(s -> s.edge().id()).collect(Collectors.toSet());
       HashMap<UUID, List<TerrainEdits.Delta>> shared = new HashMap<>();
 
@@ -211,7 +217,7 @@ final class TerrainEdits {
             for (TerrainEdits.Delta d : entry.getValue()) {
                if (used.containsKey(d.pos()) || original.containsKey(d.pos())) {
                   if (used.containsKey(d.pos())) {
-                     TerrainEdits.Delta.shared(used.get(d.pos()), d);
+                     TerrainEdits.Delta.merge(used.get(d.pos()), d, force);
                   }
 
                   common.add(d);
@@ -310,7 +316,7 @@ final class TerrainEdits {
       double below,
       double above
    ) {
-      obstructions(level, edge, rail, view, changes, face, x, z, h, below, above, null, true);
+      obstructions(level, edge, rail, view, changes, face, x, z, h, below, above, null, true, null);
    }
 
    private static void obstructions(
@@ -326,16 +332,21 @@ final class TerrainEdits {
       double below,
       double above,
       Deck ceiling,
-      boolean drainWater
+      boolean drainWater,
+      Map<BlockPos, State> historicalFootings
    ) {
       if (!(h[0] - below < level.getMinBuildHeight()) && !(h[1] + above > level.getMaxBuildHeight())) {
          for (int y = (int)Math.floor(h[0] - below); y < (int)Math.ceil(h[1] + above); y++) {
             BlockPos pos = new BlockPos(x, y, z);
             TerrainEdits.State state = view.at(pos);
-            if (!state.block().isAir()
-               && (drainWater || !state.block().is(Blocks.WATER))
-               && (!rail && edge.crossings().isEmpty() || !RailSelection.preserve(state.block().getBlock()))) {
-               VoxelShape shape = state.block().getCollisionShape(level, pos);
+            BlockState occupied = state.block();
+            if (occupied.isAir()) {
+               if (!view.coveredByFill(pos)) continue;
+               occupied = FILL.block();
+            }
+            if ((drainWater || !occupied.is(Blocks.WATER))
+               && (!rail && edge.crossings().isEmpty() || !RailSelection.preserve(occupied.getBlock()))) {
+               VoxelShape shape = occupied.getCollisionShape(level, pos);
 
                for (AABB local : shape.isEmpty() ? List.of(new AABB(0.0, 0.0, 0.0, 1.0, 1.0, 1.0)) : shape.toAabbs()) {
                   AABB box = local.move(pos);
@@ -346,6 +357,16 @@ final class TerrainEdits {
 
                   if (range != null && box.maxY > range[0] - below + 1.0E-7 && box.minY < range[1] + above - 1.0E-7) {
                      checkRegisteredPad(level,pos,state.block());
+                     // The wall extends through the road slab to close its side. As for the
+                     // slab itself, a full supporting voxel under this buried footing need
+                     // not be excavated. Keep collision and road-to-road clearance intact.
+                     if (face.contact() == RoadEnvelope.Contact.RETAINING_WALL
+                           && box.maxY <= range[0] - below + RoadEnvelope.THICKNESS + 1.0E-7
+                           && !occupied.is(Blocks.BEDROCK) && !occupied.hasBlockEntity()
+                           && occupied.getFluidState().isEmpty() && Block.isShapeFullBlock(shape)
+                           && (historicalFootings == null || !state.equals(historicalFootings.get(pos)))) {
+                        break;
+                     }
                      add(edge, changes, pos, state, AIR);
                      break;
                   }
@@ -363,6 +384,11 @@ final class TerrainEdits {
    static final class ZonedColumns extends TreeMap<BlockPos, Delta> {}
 
    static void add(Edge road, Map<BlockPos, TerrainEdits.Delta> changes, BlockPos p, TerrainEdits.State before, TerrainEdits.State after) {
+      // Overlap is permission to place the road, not to turn excavation on,
+      // destroy containers, or overwrite another system's paving ledger.
+      if (ForceBuild.enabled() && (!road.terrainWork() || before.block().is(Blocks.BEDROCK)
+            || before.block().hasBlockEntity() || before.data() != null
+            || before.block().getBlock() instanceof ParkingFloor || HandPaving.isStop(before.block()))) return;
       if (before.block().is(Blocks.BEDROCK)) throw blockConflict(p, "路体或净空与基岩相交");
       if (!road.terrainWork()) throw blockConflict(p, "挖填已关闭，需要修改方块");
       changes.put(p, new TerrainEdits.Delta(p, before, after));
@@ -383,6 +409,7 @@ final class TerrainEdits {
 
    private static void checkRegisteredPad(ServerLevel level, BlockPos at, BlockState block) {
       if (!(block.getBlock() instanceof ParkingFloor) && !HandPaving.isStop(block)) return;
+      if (ForceBuild.enabled()) return;
       for (ParkingJobs.Site pad : GraphStorage.stored(level).parking.sites()) {
          if ((pad.y()==at.getY() || pad.y()+1==at.getY()) && ParkingArea.onPage(pad.bounds(), at))
             throw blockConflict(at,"道路进入既有停车场，请吸附至铺面边缘");
@@ -474,6 +501,7 @@ final class TerrainEdits {
       final Set<BlockPos> slabCells = new HashSet<>();
       final Map<Cell, Double> fillLimits;
       final Map<Cell, List<Cavity>> cutCells = new HashMap<>();
+      Map<BlockPos, State> historicalFootings;
       final Iterator<Cell> cells;
       final DeckColumnIndex deckIndex;
       final IslandSweep roundabout;
@@ -586,7 +614,7 @@ final class TerrainEdits {
             if (h != null) {
                h[1] = cavity.ceiling().heights(x, z, x + 1, z + 1)[1];
                TerrainEdits.obstructions(
-                  this.level, this.edge, this.rail, this.view, this.changes, cavity.floor(), x, z, h, 0.0, 0.0, cavity.ceiling(), Double.isFinite(support)
+                  this.level, this.edge, this.rail, this.view, this.changes, cavity.floor(), x, z, h, 0.0, 0.0, cavity.ceiling(), Double.isFinite(support), null
                );
             }
          }
@@ -594,7 +622,7 @@ final class TerrainEdits {
          for (Deck facex : this.g.fixtureCells().getOrDefault(cell, List.of())) {
             double[] h = facex.heights(x, z, x + 1, z + 1);
             if (h != null) {
-               TerrainEdits.obstructions(this.level, this.edge, this.rail, this.view, this.changes, facex, x, z, h, facex.thickness(), 0.0, null, false);
+               TerrainEdits.obstructions(this.level, this.edge, this.rail, this.view, this.changes, facex, x, z, h, facex.thickness(), 0.0, null, false, historicalFootings);
             }
          }
 
@@ -618,6 +646,7 @@ final class TerrainEdits {
                }
             }
 
+            if (!grounded && ForceBuild.enabled()) return;
             if (!grounded) {
                throw new IllegalArgumentException("地面结构下方直至世界底部都没有地基");
             } else {
@@ -718,11 +747,25 @@ final class TerrainEdits {
 
    record Delta(BlockPos pos, TerrainEdits.State before, TerrainEdits.State after) {
       static TerrainEdits.Delta shared(TerrainEdits.Delta a, TerrainEdits.Delta b) {
+         return merge(a, b, ForceBuild.enabled());
+      }
+
+      // A committed overlap must remain readable after the server turns the
+      // switch off. Fresh plans always go through shared(...) with current policy.
+      static TerrainEdits.Delta recorded(TerrainEdits.Delta a, TerrainEdits.Delta b) {
+         return merge(a, b, true);
+      }
+
+      private static TerrainEdits.Delta merge(TerrainEdits.Delta a, TerrainEdits.Delta b, boolean allowFillOverlap) {
          if (a.equals(b)) {
             return a;
          } else {
             if (a.before.equals(b.before)) {
                Block seal = (Block)RoadCollisionBlocks.DRY_LINING.get();
+               if (allowFillOverlap) {
+                  if (a.after.equals(FILL) && b.clearance(seal)) return b;
+                  if (b.after.equals(FILL) && a.clearance(seal)) return a;
+               }
                if (a.after.block().is(seal) && (b.after.equals(TerrainEdits.AIR) || b.after.block().is(Blocks.LIGHT))) {
                   return a;
                }
@@ -742,6 +785,10 @@ final class TerrainEdits {
 
             throw new IllegalArgumentException("多个路段对同一方块的挖填要求冲突：" + a.pos.toShortString());
          }
+      }
+
+      private boolean clearance(Block seal) {
+         return after.equals(AIR) || after.block().is(Blocks.LIGHT) || after.block().is(seal);
       }
 
       TerrainEdits.Delta reversed() {
@@ -808,11 +855,15 @@ final class TerrainEdits {
       }
 
       Map<BlockPos, TerrainEdits.Delta> positions() {
+         return positions(true);
+      }
+
+      private Map<BlockPos, TerrainEdits.Delta> positions(boolean allowFillOverlap) {
          HashMap<BlockPos, TerrainEdits.Delta> result = new HashMap<>();
 
          for (List<TerrainEdits.Delta> list : this.entries.values()) {
             for (TerrainEdits.Delta d : list) {
-               result.merge(d.pos(), d, TerrainEdits.Delta::shared);
+               result.merge(d.pos(), d, allowFillOverlap ? Delta::recorded : Delta::shared);
             }
          }
 
@@ -831,6 +882,7 @@ final class TerrainEdits {
       private final Map<BlockPos, TerrainEdits.Delta> original;
       private final Map<BlockPos, TerrainEdits.Delta> allOwned;
       private final TerrainEdits.View observed;
+      private final TerrainEdits.View originalView;
       private final GroundFillSupport fillSupport;
       private final Map<UUID, List<TerrainEdits.Delta>> next = new HashMap<>();
       private int planned;
@@ -887,6 +939,7 @@ final class TerrainEdits {
          this.before = TerrainEdits.subset(store.terrain, change.before());
          this.original = this.before.positions();
          this.allOwned = new TerrainEdits.Ownership(store.terrain).positions();
+         this.originalView = originalView(store.terrain, change.before(), this.allOwned, this::sample);
 
          for (TerrainEdits.Delta d : this.original.values()) {
             if (!observed.at(d.pos()).equals(this.allOwned.get(d.pos()).after())) {
@@ -895,6 +948,29 @@ final class TerrainEdits {
          }
 
          this.terrainSnapshot = ContinuousCollision.snapshot(player.serverLevel(), geometry, this.original.keySet());
+      }
+
+      private boolean replayFootings;
+
+      // Only a replay with different receipts may opt into a second survey.
+      // A pre-fix road can own full voxels under its wall. Recompute their
+      // excavation using the original rule, never copy a saved delta into
+      // the result. The caller must still compare all three ledgers.
+      boolean retryHistoricalFootings() {
+         if (replayFootings || ready == null || !ready.previous().equals(change.previous())
+               || ready.next().equals(change.next())) return false;
+         for (var g : geometry) {
+            var edge = g.segment().edge();
+            if (edge.excavation().spans().isEmpty() || !edge.rail().sources().isEmpty()) continue;
+            var saved = change.next().entries().get(edge.id());
+            if (saved == null || saved.equals(ready.next().entries().get(edge.id()))) continue;
+            replayFootings = true;
+            planned = 0;
+            next.clear();
+            ready = null;
+            return true;
+         }
+         return false;
       }
 
       int planned() {
@@ -929,8 +1005,17 @@ final class TerrainEdits {
 
                if (this.columnPlan == null) {
                   this.columnPlan = new TerrainEdits.ColumnPlan(
-                     this.player, g, p -> TerrainEdits.originalAt(this.allOwned, p, this.sample(p)), this.fillSupport, this.zoned
+                     this.player, g, this.originalView, this.fillSupport, this.zoned
                   );
+                  if (replayFootings && !g.segment().edge().excavation().spans().isEmpty()) {
+                     var expected = new HashMap<BlockPos, State>();
+                     for (var d : change.next().entries().getOrDefault(id, List.of())) {
+                        if (d.after().equals(AIR) || d.after().block().is(RoadCollisionBlocks.DRY_LINING.get())) {
+                           expected.put(d.pos(), d.before());
+                        }
+                     }
+                     this.columnPlan.historicalFootings = expected;
+                  }
                }
 
                int beforeProgress = this.columnPlan.progress;
@@ -1034,7 +1119,28 @@ final class TerrainEdits {
       }
    }
 
+   // Read the actual original block for all surveys. An older fill can occupy
+   // an originally empty cell. Keep its owner's receipt and let the crossing
+   // road claim AIR there, so removing the crossing reinstalls exactly the fill.
+   static View originalView(Map<UUID, List<Delta>> owners, List<Segment> replacing, Map<BlockPos, Delta> owned, View observed) {
+      View natural = p -> originalAt(owned, p, observed.at(p));
+      if (!ForceBuild.enabled() || owned.isEmpty()) return natural;
+      Set<UUID> removed = replacing.stream().map(s -> s.edge().id()).collect(Collectors.toSet());
+      Set<BlockPos> filled = new HashSet<>();
+      owners.forEach((id, entries) -> {
+         if (!removed.contains(id)) for (Delta d : entries) {
+            if (d.after().equals(FILL) && d.before().block().isAir()) filled.add(d.pos());
+         }
+      });
+      if (filled.isEmpty()) return natural;
+      return new View() {
+         public State at(BlockPos p) { return natural.at(p); }
+         public boolean coveredByFill(BlockPos p) { return filled.contains(p); }
+      };
+   }
+
    interface View {
       TerrainEdits.State at(BlockPos var1);
+      default boolean coveredByFill(BlockPos p) { return false; }
    }
 }
