@@ -175,6 +175,7 @@ public final class GraphStorage extends SavedData {
             for(var site:e.streetLights()){
                 var lamp=point(site.foot());lamp.putInt("Style",site.style());lamp.putBoolean("Bracket",site.bracket());lamp.putDouble("DX",site.inward().x());lamp.putDouble("DZ",site.inward().z());
                 if(site.origin()!=null)lamp.put("Origin",point(site.origin()));
+                if(site.forced())lamp.putBoolean("Forced",true);
                 lamps.add(lamp);
             }
             t.put("StreetLights",lamps);
@@ -372,6 +373,7 @@ public final class GraphStorage extends SavedData {
         if(!profile.bridge().equals(BridgeDesign.Settings.DEFAULT)){
             var bridge=new CompoundTag();var design=profile.bridge();
             bridge.putString("Type",design.type().name());bridge.putDouble("Span",design.span());bridge.putDouble("Rise",design.rise());bridge.putDouble("MaxGrade",design.maxGrade());bridge.putDouble("Depth",design.tunnelDepth());bridge.putString("Extension",design.extension().name());
+            if(design.tunnelWall())bridge.putBoolean("TunnelWall",true);
             t.put("BridgeDesign",bridge);
         }
         if(!profile.lighting().equals(StreetLights.Config.OFF)){
@@ -494,7 +496,7 @@ public final class GraphStorage extends SavedData {
         }).toList());
         if(t.contains("StreetLights"))edge=edge.withStreetLights(t.getList("StreetLights",Tag.TAG_COMPOUND).stream().map(v->{
             var lamp=(CompoundTag)v;return new StreetLights.Site(point(lamp),new Point3(lamp.getDouble("DX"),0,lamp.getDouble("DZ")),lamp.getInt("Style"),lamp.contains("Bracket")?lamp.getBoolean("Bracket"):lamp.getInt("Style")==4,
-                    lamp.contains("Origin")?point(lamp.getCompound("Origin")):null);
+                    lamp.contains("Origin")?point(lamp.getCompound("Origin")):null,lamp.getBoolean("Forced"));
         }).toList());
         if(t.contains("Station")){var piece=t.getCompound("Station");var axis=new ArrayList<RoadCurve>();for(var value:piece.getList("Axis",Tag.TAG_COMPOUND)){var c=(CompoundTag)value;axis.add(new RoadCurve(point(c.getCompound("Start")),point(c.getCompound("Out")),point(c.getCompound("In")),point(c.getCompound("End"))));}
             edge=edge.withToll(new TollStation.Piece(toll(piece),TollStation.Zone.valueOf(piece.getString("Zone")),piece.getDouble("From"),piece.getDouble("To"),piece.getBoolean("Inline"),piece.getDouble("ApproachA"),axis));}
@@ -548,7 +550,7 @@ public final class GraphStorage extends SavedData {
         var type=t.contains("RoadClass")?CrossSection.RoadClass.valueOf(t.getString("RoadClass")):CrossSection.RoadClass.fromLegacyId(id);
         var design=BridgeDesign.Settings.DEFAULT;
         if(t.contains("BridgeDesign")){
-            var b=t.getCompound("BridgeDesign");design=new BridgeDesign.Settings(BridgeDesign.Type.valueOf(b.getString("Type")),b.getDouble("Span"),b.getDouble("Rise"),b.getDouble("MaxGrade"),b.getDouble("Depth"),b.contains("Extension")?BridgeDesign.Extension.valueOf(b.getString("Extension")):BridgeDesign.Extension.OFF);
+            var b=t.getCompound("BridgeDesign");design=new BridgeDesign.Settings(BridgeDesign.Type.valueOf(b.getString("Type")),b.getDouble("Span"),b.getDouble("Rise"),b.getDouble("MaxGrade"),b.getDouble("Depth"),b.contains("Extension")?BridgeDesign.Extension.valueOf(b.getString("Extension")):BridgeDesign.Extension.OFF,b.getBoolean("TunnelWall"));
         }
         return new CrossSection(id,t.getInt("ProfileVersion"),bands,t.contains("DashedCenter")?t.getBoolean("DashedCenter"):id.equals("o2_dashed"),marks,type,
                 t.contains("MedianConversion")?CrossSection.MedianConversion.valueOf(t.getString("MedianConversion")):CrossSection.MedianConversion.OFF,

@@ -132,6 +132,7 @@ final class EditorChunkView {
             for(int i=0;i<REQUESTS_PER_TICK&&!view.wanted.isEmpty()&&view.loading.size()<MAX_IN_FLIGHT;i++){
                 long key=view.wanted.removeFirst();
                 if(view.held.add(key))view.watchLight(key);view.loading.add(key);
+                FabricEvents.requestedCameraChunk(view.level);
                 view.level.getChunkSource().addRegionTicket(TICKET,new ChunkPos(key),0,p.getUUID());
                 EditorServer.cameraAdded(p,key,normal,view.held);
             }

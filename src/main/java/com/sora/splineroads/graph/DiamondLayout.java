@@ -262,7 +262,7 @@ public final class DiamondLayout {
             if(road.edge().form()!=null&&!road.edge().form().group().equals(group)){
                 // A neighbouring access can already own the pavement on the approach.
                 // Only the actual ramp reservation requires an exclusive surface.
-                if(covers.isEmpty()){out.add(road);continue;}
+                if(covers.isEmpty()||ForceBuild.enabled()){out.add(road);continue;}
                 throw new IllegalArgumentException("菱形匝道浅坡与下层道路已有接入设施范围重叠，请调整立交范围或选择其他路口");
             }
             var ticks=new TreeSet<Double>();for(var row:raw.stations())ticks.add(row.length());

@@ -50,7 +50,19 @@ final class CartographicMesh {
    double maxX = -this.minX;
    double maxY = -this.minX;
    double maxZ = -this.minX;
-   static final int FORMAT = 6;
+   static final int FORMAT = 7;
+   // Two bits in each face describe map appearance independently of its DH material.
+   private static final byte BURIED = 1, STREET = 2, VIADUCT = 3;
+   private byte mapLayer;
+   private static byte roadLayer(RoadGraph.Edge edge, double meter) {
+      if (edge.structure().tunnel()) return BURIED;
+      for (var span : edge.excavation().spans()) {
+         if (span.roof() && meter >= span.from() && meter < span.to()) return BURIED;
+      }
+      if (edge.structure() == RoadGraph.Structure.ELEVATED
+            || edge.supports().raised(meter, -1) || edge.supports().raised(meter, 1)) return VIADUCT;
+      return STREET;
+   }
    private static final CartographicMesh.Material[] MATERIALS = CartographicMesh.Material.values();
    private final Map<Long, List<CartographicMesh.Face>> byChunk = new HashMap<>();
 
@@ -58,12 +70,12 @@ final class CartographicMesh {
       ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 
       try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new DeflaterOutputStream(bytes)))) {
-         out.writeInt(6);
+         out.writeInt(FORMAT);
          out.writeInt(this.faces.size());
 
          for (CartographicMesh.Face f : this.faces) {
             RoadEnvelope.Deck d = f.triangle();
-            out.writeByte(f.material().ordinal() | (f.groundMarking() ? 128 : 0));
+            out.writeByte(f.material().ordinal() | (f.layer() << 5) | (f.groundMarking() ? 128 : 0));
             out.writeInt(f.color());
 
             for (Point3 p : List.of(d.a(), d.b(), d.c())) {
@@ -83,7 +95,7 @@ final class CartographicMesh {
       CartographicMesh mesh = new CartographicMesh();
 
       try (DataInputStream in = new DataInputStream(new BufferedInputStream(new InflaterInputStream(new ByteArrayInputStream(bytes))))) {
-         if (in.readInt() != 6) {
+         if (in.readInt() != FORMAT) {
             throw new IOException("Road mesh version");
          }
 
@@ -94,7 +106,8 @@ final class CartographicMesh {
 
          for (int i = 0; i < count; i++) {
             int flags = in.readUnsignedByte();
-            int m = flags & 127;
+            int m = flags & 31;
+            mesh.mapLayer = (byte)((flags >> 5) & 3);
             int rgb = in.readInt();
             if (m >= MATERIALS.length) {
                throw new IOException("Road material");
@@ -153,6 +166,7 @@ final class CartographicMesh {
          mesh.add(face, CartographicMesh.Material.ASPHALT, 0);
       }
 
+      mesh.mapLayer = roadLayer(edge, 0);
       RoadForm form = edge.surfaceForm();
       if (form != null && !form.faces().isEmpty()) {
          Point3 o = s.start().position();
@@ -201,6 +215,7 @@ final class CartographicMesh {
                      CartographicMesh.Material surface = path.asphaltSurface(band, (previousMeter + row.length()) / 2.0, center)
                         ? CartographicMesh.Material.ASPHALT
                         : material;
+                     mesh.mapLayer = roadLayer(edge, (previousMeter + row.length()) * 0.5);
                      mesh.face(previousLeft, previousRight, b, 0.2, surface);
                      mesh.face(previousLeft, b, a, 0.2, surface);
                   }
@@ -227,6 +242,7 @@ final class CartographicMesh {
          }
       }
 
+      mesh.mapLayer = roadLayer(edge, 0);
       HashSet<RoadJunctions.Hub> hubs = new HashSet<>();
       index.gatherHubs(geometry, hubs);
 
@@ -286,7 +302,7 @@ final class CartographicMesh {
                case CHERRY_LEAVES -> CartographicMesh.Material.CHERRY;
                case OAK_LOG, BIRCH_LOG, SPRUCE_LOG, CHERRY_LOG -> CartographicMesh.Material.LOG;
                case PAINT, ROAD_MARKING, SIGN_BOARD, TOLL_STRUCTURE -> !part.solid() && !(part.height() > 0.09) ? null : CartographicMesh.Material.CONCRETE;
-               case CONCRETE -> CartographicMesh.Material.CONCRETE;
+               case CONCRETE, PIER -> CartographicMesh.Material.CONCRETE;
                case ROAD_PAVEMENT -> CartographicMesh.Material.ASPHALT;
                case LAMP, TOLL_BEACON -> CartographicMesh.Material.PAVING;
             };
@@ -331,7 +347,8 @@ final class CartographicMesh {
       int east = (int)Math.ceil(Math.max(a.x(), Math.max(b.x(), c.x()))) - 1;
       int north = (int)Math.floor(Math.min(a.z(), Math.min(b.z(), c.z())));
       int south = (int)Math.ceil(Math.max(a.z(), Math.max(b.z(), c.z()))) - 1;
-      CartographicMesh.Face face = new CartographicMesh.Face(d, material, color, groundMarking);
+      CartographicMesh.Face face = new CartographicMesh.Face(d, material, color, groundMarking,
+         material == Material.ASPHALT ? mapLayer : (byte)0);
       this.faces.add(face);
       this.minX = Math.min(this.minX, Math.min(a.x(), Math.min(b.x(), c.x())));
       this.maxX = Math.max(this.maxX, Math.max(a.x(), Math.max(b.x(), c.x())));
@@ -348,7 +365,7 @@ final class CartographicMesh {
       }
    }
 
-   record Face(RoadEnvelope.Deck triangle, CartographicMesh.Material material, int color, boolean groundMarking) {
+   record Face(RoadEnvelope.Deck triangle, CartographicMesh.Material material, int color, boolean groundMarking, byte layer) {
       double lodLift() {
          if (this.material != CartographicMesh.Material.ASPHALT && this.material != CartographicMesh.Material.PAVING) {
             return (this.material == CartographicMesh.Material.GREEN || this.material == CartographicMesh.Material.CONCRETE)
@@ -385,6 +402,16 @@ final class CartographicMesh {
    static final class Tile {
       private final Int2ObjectOpenHashMap<CartographicMesh.Material> cells = new Int2ObjectOpenHashMap();
       final int[] tops = new int[256];
+      private final byte[] roads = new byte[256];
+
+      BlockState overlay(int column) {
+         return switch (roads[column]) {
+            case STREET -> Blocks.GRAY_CONCRETE.defaultBlockState();
+            case VIADUCT -> Blocks.LIGHT_GRAY_CONCRETE.defaultBlockState();
+            case BURIED -> Blocks.YELLOW_TERRACOTTA.defaultBlockState();
+            default -> null;
+         };
+      }
       int highest = Integer.MIN_VALUE;
       int lowest = Integer.MAX_VALUE;
 
@@ -394,14 +421,16 @@ final class CartographicMesh {
          Int2FloatOpenHashMap elevations = new Int2FloatOpenHashMap();
          elevations.defaultReturnValue(Float.NEGATIVE_INFINITY);
 
+         double[] decks = new double[256];
+         Arrays.fill(decks, Double.NEGATIVE_INFINITY);
          for (CartographicMesh m : meshes) {
             for (CartographicMesh.Face face : m.byChunk.getOrDefault(chunk, List.of())) {
-               this.raster(pos, face, elevations);
+               this.raster(pos, face, elevations, decks);
             }
          }
       }
 
-      private void raster(ChunkPos pos, CartographicMesh.Face f, Int2FloatOpenHashMap elevations) {
+      private void raster(ChunkPos pos, CartographicMesh.Face f, Int2FloatOpenHashMap elevations, double[] decks) {
          RoadEnvelope.Deck d = f.triangle();
          Point3 a = d.a();
          Point3 b = d.b();
@@ -418,6 +447,12 @@ final class CartographicMesh {
                   int top = (int)Math.ceil(heights[1] - 1.0E-6) - 1;
                   int bottom = (int)Math.floor(heights[0] - Math.max(d.thickness(), 0.05) + 1.0E-6);
                   int column = (z & 15) << 4 | x & 15;
+                  // Keep the highest traversable road where different levels cross.
+                  if (f.layer() != 0 && (heights[1] > decks[column]
+                        || heights[1] == decks[column] && f.layer() > roads[column])) {
+                     roads[column] = f.layer();
+                     decks[column] = heights[1];
+                  }
                   this.tops[column] = Math.max(this.tops[column], top);
                   this.highest = Math.max(this.highest, top);
                   this.lowest = Math.min(this.lowest, bottom);
@@ -438,6 +473,7 @@ final class CartographicMesh {
       }
 
       void write(DataOutput out) throws IOException {
+         out.write(roads);
          out.writeInt(this.cells.size());
          ObjectIterator<Entry<CartographicMesh.Material>> it = this.cells.int2ObjectEntrySet().fastIterator();
 
@@ -450,6 +486,7 @@ final class CartographicMesh {
 
       Tile(DataInput in) throws IOException {
          Arrays.fill(this.tops, Integer.MIN_VALUE);
+         in.readFully(roads);
          int count = in.readInt();
          if (count >= 0 && count <= 1048576) {
             for (int i = 0; i < count; i++) {

@@ -1,5 +1,6 @@
 package com.sora.splineroads.editor.client;
 
+import com.sora.splineroads.graph.ForceBuild;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
@@ -338,6 +339,8 @@ final class EditorScreen extends Screen {
    private boolean bandDragging;
    private String catalog = "";
    private String presetName = "自定义横截面";
+   private RoadPresetPanel roadPresets;
+   private RoadLibrary roadCatalog;
    private List<RoadLibrary.Entry> choices = List.of();
    private String catalogQuery = "";
    private RoadLibrary.Filter catalogFilter = RoadLibrary.Filter.ALL;
@@ -469,6 +472,7 @@ final class EditorScreen extends Screen {
    private boolean bridgePanel;
    private boolean editingBridge;
    private boolean tunnelPanel;
+   private boolean tunnelWall;
    private BridgeDesign.Type bridgeType;
    private BridgeDesign.Extension bridgeExtension;
    private String bridgeSpan;
@@ -1569,6 +1573,11 @@ final class EditorScreen extends Screen {
       }
    }
 
+   void inspectGantryRoad(CityEditor.Surface road) {
+      // Only an explicit list selection starts a new edit against the current revision.
+      this.selection.put(road.segment().edge().id(), road.version());
+   }
+
    void openStoredSign(CityEditor.Surface road, int index) {
       this.invalidate();
       this.fixturePanel.open(new GantryPicking.Hit(road, index, null, null, null, 0.0));
@@ -1858,7 +1867,7 @@ final class EditorScreen extends Screen {
             RoadGraph.Edge edge = current.segment().edge();
             this.editRing = edge.alignment();
             this.ringRadius = String.format(Locale.ROOT, "%.2f", Roundabouts.radius(parts, this.ringCenter));
-            this.ringLanes = edge.profile().bands().size();
+            this.ringLanes = Roundabouts.circulatingLanes(edge.profile());
             this.ringLeft = Roundabouts.left(edge.profile());
             this.ringRail = edge.profile().id().endsWith("_rail");
             this.ringPlanted = Roundabouts.planted(edge.profile());
@@ -2014,6 +2023,11 @@ final class EditorScreen extends Screen {
             this.status = "请先选择一条道路";
             this.init();
          } else {
+            // New fixtures use the road revision visible at placement, including a just-installed sign.
+            if (!edit.hasUUID("FixtureId")) {
+               CityEditor.Surface selected = this.inspected();
+               this.selection.put(selected.segment().edge().id(), selected.version());
+            }
             this.gantryEdit = edit;
             this.batch("gantry", null);
             this.waiting = true;
@@ -2336,6 +2350,8 @@ final class EditorScreen extends Screen {
          this.snapControls();
       } else if (this.naming) {
          this.nameControls();
+      } else if (this.roadPresets != null) {
+         this.roadPresets.controls(this.canvasWidth());
       } else if (this.mode.equals("横截面")) {
          this.sectionControls();
       } else if (this.freeRamp.active()) {
@@ -2608,9 +2624,29 @@ final class EditorScreen extends Screen {
       }
    }
 
+   private String forceLabel() {
+      return ForceBuild.enabled() ? "强制建造·开" : "强制建造·关";
+   }
+
+   void policyChanged(boolean refresh) {
+      if (refresh && !this.waiting) {
+         this.invalidate(true);
+         this.metroPanel.forgetPreview();
+         this.status = ForceBuild.enabled() ? "全局强制建造已开启 · 允许重叠与冲突" : "全局强制建造已关闭 · 恢复常规检查";
+      }
+      this.init();
+   }
+
+   private void changePolicy() {
+      CompoundTag request = EditorNetwork.message("setForceBuild");
+      request.putBoolean("Enabled", !ForceBuild.enabled());
+      request.putLong("Request", this.request);
+      EditorNetwork.send(request);
+   }
+
    void toolbar(int w) {
       String[] names = this.secondPage
-         ? new String[]{"设施", "标线", "停车场", "植树", "划区", "地铁", "施工任务", "撤销", "重做"}
+         ? new String[]{"设施", "标线", "停车场", "植树", "划区", "地铁", "施工任务", "撤销", "重做", this.forceLabel()}
          : new String[]{"绘制", "路口", "匝道", "自动立交", "选择", "横截面", "边界 / 地形", "节点"};
       int bw = (w - 66) / names.length;
       this.control(5, 469, 23, 29, "‹", false, () -> {
@@ -2624,6 +2660,14 @@ final class EditorScreen extends Screen {
 
       for (int i = 0; i < names.length; i++) {
          String name = names[i];
+         if (this.secondPage && i == names.length - 1) {
+            var button = this.control(33 + i * bw, 469, bw - 3, 29, name, ForceBuild.enabled(), this::changePolicy);
+            button.active = CityEditor.managesPolicy && !this.waiting;
+            button.setTooltip(Tooltip.create(Component.literal(CityEditor.managesPolicy
+               ? "全存档强制建造 · 允许重叠、净空和地形冲突。仍需建造权限。切换后请重新预览。"
+               : "全局建造设置 · 仅世界所有者或服务器管理员可切换")));
+            continue;
+         }
          boolean active = name.equals("匝道") ? this.rampTool : (name.equals("选择") ? this.mode.equals("框选") : name.equals(this.mode) && !this.rampTool);
          this.control(33 + i * bw, 469, bw - 3, 29, name, active, () -> this.navigate(name))
             .tool(
@@ -2998,9 +3042,10 @@ final class EditorScreen extends Screen {
          }).active = !this.waiting;
          this.control(r + 13, y + 108, 190, 26, "‹ 返回设施", false, this::returnToFacilities).active = !this.waiting;
       } else if (this.mode.equals("设施")) {
-         this.control(r + 13, 91, 190, 27, "龙门架 / 指路牌", false, () -> {
+         this.control(r + 13, 91, 190, 27, "新建龙门架 / 指路牌", false, () -> {
             this.mode = "龙门架";
-            this.gantryPanel.select(0);
+            this.status = "点选安装位置，或从左侧列表编辑已有标牌";
+            this.gantryPanel.select(-1);
          }).active = this.singleRoad();
          this.control(r + 13, 127, 190, 27, "独立收费站", false, this::openToll);
          this.control(r + 13, 164, 190, 27, "路内收费站", false, this::openInline).active = this.singleRoad();
@@ -4497,8 +4542,20 @@ final class EditorScreen extends Screen {
       this.control(r + 15, 384, 167, 25, "应用参数", false, this::applyBand);
       int slot = (w - 22) / 5;
       this.control(12, 466, slot - 4, 30, "预设库", false, () -> {
-         this.mode = "绘制";
-         this.catalog("自定义");
+         if (this.applyBand()) {
+            this.roadPresets = new RoadPresetPanel(this, choice -> {
+               this.roadPresets = null;
+               if (choice != null) {
+                  this.profile = choice.profile();
+                  this.bandIndex = 0;
+                  this.presetName = choice.custom() ? choice.name() : "自定义横截面";
+                  this.libraryGroup = choice.custom() ? "自定义" : this.profile.roadClass() == CrossSection.RoadClass.HIGHWAY ? "高速" : "普通";
+                  this.propertyMessage = "已选用 " + choice.label();
+               }
+               this.init();
+            });
+            this.init();
+         }
       });
       this.control(12 + slot, 466, slot - 4, 30, "自定义横截面", true, () -> {});
       this.control(12 + 2 * slot, 466, slot - 4, 30, "另存为新版本", false, this::saveProfile);
@@ -4601,7 +4658,7 @@ final class EditorScreen extends Screen {
             this.presetName = saved.name();
             this.profile = saved.profile();
             this.naming = false;
-            this.propertyMessage = "已保存到个人蓝图库 · " + this.presetName + " v" + this.profile.version();
+            this.propertyMessage = "已保存到 sr_roads · " + this.presetName + " v" + this.profile.version();
             this.init();
          } catch (IllegalArgumentException | IOException var2) {
             this.propertyMessage = var2.getMessage();
@@ -4639,13 +4696,14 @@ final class EditorScreen extends Screen {
       this.tunnelType = existing == RoadGraph.Structure.ARCH_TUNNEL ? existing : RoadGraph.Structure.TUNNEL;
       BridgeDesign.Settings design = editing ? this.inspected().segment().edge().profile().bridge() : this.draftProfile().bridge();
       this.bridgeExtension = design.extension();
+      this.tunnelWall = design.tunnelWall();
       this.bridgeDepth = Double.toString(design.tunnelDepth());
       this.editingBridge = editing;
       this.bridgePanel = true;
       this.bridgeType = design.type();
       this.bridgeSpan = Double.toString(design.span());
       this.bridgeRise = Double.toString(design.rise());
-      this.bridgeGrade = Double.toString(design.equals(BridgeDesign.Settings.DEFAULT) ? 6.0 : design.maxGrade() * 100.0);
+      this.bridgeGrade = Double.toString(design.equals(BridgeDesign.Settings.DEFAULT) && !(editing && tunnel && existing.tunnel()) ? 6.0 : design.maxGrade() * 100.0);
       this.propertyMessage = "";
       this.init();
    }
@@ -4672,6 +4730,10 @@ final class EditorScreen extends Screen {
 
       if (this.tunnelPanel) {
          this.field(x + 16, 191, 266, this.bridgeDepth, "下潜深度（米）").setResponder(v -> this.bridgeDepth = v);
+         this.control(x + 15, 280, 270, 25, "双向中央墙 · " + (this.tunnelWall ? "开" : "关（沿用截面）"), this.tunnelWall, () -> {
+            this.tunnelWall = !this.tunnelWall;
+            this.init();
+         });
       } else {
          this.field(x + 16, 236, 266, this.bridgeRise, "桥面抬升（米）").setResponder(v -> this.bridgeRise = v);
       }
@@ -4701,7 +4763,8 @@ final class EditorScreen extends Screen {
                   Double.parseDouble(this.bridgeRise),
                   Double.parseDouble(this.bridgeGrade) / 100.0,
                   Double.parseDouble(this.bridgeDepth),
-                  this.bridgeExtension
+                  this.bridgeExtension,
+                  this.tunnelWall
                );
                this.profile = this.profile.withBridge(design);
                if (this.drawingProfile != null) {
@@ -4781,25 +4844,21 @@ final class EditorScreen extends Screen {
       this.catalogPage = 0;
       this.catalogFilter = RoadLibrary.Filter.ALL;
       this.catalogQuery = "";
+      this.roadCatalog = RoadLibrary.load();
       this.refreshCatalog();
       this.init();
    }
 
    private void refreshCatalog() {
-      try {
-         RoadLibrary.Search result = RoadLibrary.search(this.catalog, this.catalogQuery, this.catalogFilter);
-         this.choices = result.matches();
-         this.favoriteProfiles = result.favorites();
-      } catch (IOException var2) {
-         this.choices = List.of();
-         this.favoriteProfiles = Set.of();
-         this.status = "无法读取道路库";
-      }
+      RoadLibrary.Search result = this.roadCatalog.search(this.catalog, this.catalogQuery, this.catalogFilter);
+      this.choices = result.matches();
+      this.favoriteProfiles = result.favorites();
+      if (!this.roadCatalog.warning().isEmpty()) this.status = this.roadCatalog.warning();
    }
 
    private void remember(RoadLibrary.Entry choice, boolean favorite) {
       try {
-         RoadLibrary.remember(choice, favorite);
+         this.roadCatalog.remember(choice, favorite);
       } catch (IOException var4) {
          this.status = "无法保存道路库偏好";
       }
@@ -4836,7 +4895,7 @@ final class EditorScreen extends Screen {
             y,
             122,
             23,
-            choice.name() + (this.catalog.equals("自定义") ? " v" + choice.profile().version() : ""),
+            choice.label(),
             this.profile.equals(choice.profile()),
             () -> {
                if (this.mode.equals("框选") || this.mode.equals("节点")) {
@@ -4846,9 +4905,7 @@ final class EditorScreen extends Screen {
                this.remember(choice, false);
                this.profile = choice.profile();
                this.bandIndex = 0;
-               if (this.catalog.equals("自定义")) {
-                  this.presetName = choice.name();
-               }
+               this.presetName = choice.custom() ? choice.name() : "自定义横截面";
 
                if (this.start != null && this.mode.equals("绘制")) {
                   this.drawingProfile = this.profile;
@@ -5031,10 +5088,7 @@ final class EditorScreen extends Screen {
             }
 
             muted(g, this.tunnelPanel ? "下潜深度 / m" : "桥面抬升 / m", x + 16, this.tunnelPanel ? 170 : 215);
-            muted(g, "参考纵坡 / %", x + 16, this.tunnelPanel ? 225 : 263);
-            if (this.tunnelPanel) {
-               muted(g, "坡度填 0 时使用默认值", x + 16, 277);
-            }
+            muted(g, this.tunnelPanel ? "参考纵坡 / %（0 为默认值）" : "参考纵坡 / %", x + 16, this.tunnelPanel ? 225 : 263);
 
             if (!this.propertyMessage.isBlank()) {
                muted(g, this.propertyMessage, x + 15, 382);
@@ -5082,10 +5136,15 @@ final class EditorScreen extends Screen {
                muted(g, "限速 km/h · 0 表示未设置", xx + 13, 122);
                this.drawNotice(g, 12, false);
             }
+         } else if (this.roadPresets != null) {
+            int width = this.canvasWidth();
+            g.fill(0, 0, width, 506, -64670661);
+            this.drawToolbars(g, width);
+            this.roadPresets.draw(g, width);
          } else if (this.naming) {
             int xx = this.canvasWidth() / 2 - 130;
             panel(g, xx, 180, 260, 142);
-            label(g, "保存个人横截面蓝图", xx + 12, 193, 1.5F);
+            label(g, "保存横截面预设", xx + 12, 193, 1.5F);
             if (!this.propertyMessage.isBlank()) {
                muted(g, this.propertyMessage, xx + 12, 305);
             }
@@ -5282,7 +5341,7 @@ final class EditorScreen extends Screen {
                   }
 
                   if (!this.propertyMessage.isBlank()) {
-                     muted(g, this.propertyMessage, mid + 12, 409);
+                     EditorStyle.fitLabel(g, this.propertyMessage, mid + 12, 409, rightEdge - mid - 36, 1.2F, EditorStyle.MUTED);
                   }
                } else {
                   panel(g, 10, 48, 167, this.libraryBottom - 48);
@@ -5921,6 +5980,7 @@ final class EditorScreen extends Screen {
 
    public void tick() {
       if (this.mc.player != null && this.mc.level == this.camera.level() && this.mc.player.isCreative()) {
+         if (this.mode.equals("龙门架")) this.gantryPanel.syncList();
          if (this.parking() && this.parkingPanel.selected() && !this.waiting) {
             this.parkingPanel.advance();
          }
@@ -7472,6 +7532,10 @@ final class EditorScreen extends Screen {
                               } else if (t.getBoolean("BatchDone") && this.editingFixture()) {
                                  this.leaveFixture();
                                  this.status = "设施变更已保存";
+                              } else if (t.getBoolean("BatchDone") && this.mode.equals("龙门架") && this.gantryPanel.adding() && this.singleRoad()) {
+                                 this.reset();
+                                 this.gantryPanel.select(-1);
+                                 this.status = "已安装，点选另一位置继续新建，或从左侧编辑已有标牌";
                               } else if (t.getBoolean("BatchDone") && this.mode.equals("标线")) {
                                  this.markingPanel.clear();
                                  this.invalidate();
@@ -7552,7 +7616,7 @@ final class EditorScreen extends Screen {
       if (this.waiting && this.mode.equals("自动立交") && button != 2) {
          return true;
       } else if (!this.terrainDialog && !this.bridgePanel) {
-         if (this.mode.equals("横截面") && button == 0) {
+         if (this.mode.equals("横截面") && this.roadPresets == null && !this.naming && button == 0) {
             double lx = x / this.scale();
             double ly = y / this.scale();
             this.pressX = x;
@@ -7927,7 +7991,7 @@ final class EditorScreen extends Screen {
                   if (pair == null || this.railStart != null && this.railEnd == null) {
                      BlockPos pos = this.pickRail(x, y, hasShiftDown() || this.railStart != null && this.railEnd == null);
                      if (pos == null) {
-                        this.status = "请点选已加载的 MTR 轨道或机械动力轨道方块";
+                        this.status = "请点选已加载的 MTR 4.1 或机械动力轨道";
                         return true;
                      } else {
                         Point3 point = new Point3(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
@@ -8844,6 +8908,10 @@ final class EditorScreen extends Screen {
             this.init();
          }
 
+         return true;
+      } else if (this.roadPresets != null) {
+         if (key != 256) return super.keyPressed(key, scan, mods);
+         this.roadPresets.cancel();
          return true;
       } else if (this.freeRamp.active() && !(this.getFocused() instanceof EditBox) && !this.waiting && this.freeRamp.key(key)) {
          return true;

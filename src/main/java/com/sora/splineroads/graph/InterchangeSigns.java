@@ -85,6 +85,9 @@ public final class InterchangeSigns {
         for(var road:plan.roads()){
             var piece=road.edge().interchange();
             if(piece!=null&&road.edge().profile().roadClass().connector())automatic.add(id(piece));
+            if(piece!=null&&!road.edge().laneConnector()){
+                automatic.add(advanceId(piece,false));automatic.add(advanceId(piece,true));
+            }
             for(var sign:road.edge().gantries())prior.put(sign.id(),sign);
         }
         var obstacles=plan.roads().stream().map(Obstacle::of).toList();
@@ -102,6 +105,7 @@ public final class InterchangeSigns {
             additions.computeIfAbsent(placement.host().edge().id(),k->new ArrayList<>()).add(sign);
             occupied.add(sign.anchor());
         }
+        advanceSigns(layout,mouths,prior,obstacles,occupied,additions);
         var roads=new ArrayList<RoadGraph.Segment>();
         for(var road:plan.roads()){
             var signs=new ArrayList<Gantries.Gantry>();
@@ -110,6 +114,103 @@ public final class InterchangeSigns {
             roads.add(signs.equals(road.edge().gantries())?road:new RoadGraph.Segment(road.start(),road.end(),road.edge().withGantries(signs)));
         }
         return new InterchangeLayout.Plan(List.copyOf(roads),plan.ports());
+    }
+    private static UUID advanceId(InterchangeLayout.Piece main,boolean reverse){
+        return UUID.nameUUIDFromBytes(("sr3:interchange-advance:"+main.group()+":"+main.order()+":"+reverse).getBytes(StandardCharsets.UTF_8));
+    }
+    /** One diagram per incoming carriageway. The first branching point sets
+     * the available lead-in. Other exits, including those on a shared stem,
+     * belong on this diagram even if no individual fork post will fit. */
+    private static void advanceSigns(RampMouths.Layout layout,List<RampMouths.Mouth> exits,
+            Map<UUID,Gantries.Gantry> prior,List<Obstacle> obstacles,List<Point3> occupied,
+            Map<UUID,List<Gantries.Gantry>> additions){
+        boolean highway=layout.alignments().stream().filter(a->!a.laneConnector())
+            .allMatch(a->a.profile().roadClass()==CrossSection.RoadClass.HIGHWAY);
+        for(var host:layout.alignments()){
+            var edge=host.pieces().get(0).edge();var main=edge.interchange();
+            if(main==null||host.laneConnector())continue;
+            for(boolean reverse:new boolean[]{false,true}){
+                double length=host.path().length(),first=Double.POSITIVE_INFINITY;
+                var starters=new ArrayList<RampMouths.Alignment>();
+                int side=0;
+                for(var mouth:exits)if(mouth.host()==host){
+                    var tangent=RampMouths.tangent(mouth.hostAt(0));
+                    if((RampMouths.dot(mouth.direction(),tangent)<0)!=reverse)continue;
+                    double station=reverse?length-mouth.hostMeter():mouth.hostMeter();
+                    if(station<first){first=station;side=mouth.side()*(reverse?-1:1);}
+                    starters.add(mouth.ramp());
+                }
+                // T/Y stem ends in two ramp lanes rather than a continuing
+                // alignment. Its split is an end face, not a lateral mouth.
+                boolean terminal=!reverse&&InterchangeLayout.terminalTransition(edge)!=null;
+                if(terminal){
+                    var end=host.fromEnd(false,0);
+                    for(var arm:layout.alignments())if(arm.laneConnector()
+                            &&arm.fromEnd(true,0).center().distance(end.center())<6
+                            &&RampMouths.dot(RampMouths.tangent(arm.fromEnd(true,0)),RampMouths.tangent(end))>.9)
+                        starters.add(arm);
+                    first=Math.min(first,length);
+                }
+                if(starters.isEmpty()||first<5)continue;
+                var inbound=RampMouths.tangent(host.fromEnd(!reverse,first)).mul(reverse?-1:1);
+                var routes=diagram(layout,exits,starters,inbound,side,terminal);
+                if(routes.stream().noneMatch(b->b.side()!=0))continue;
+                var id=advanceId(main,reverse);
+                var words=new LinkedHashMap<String,GuideSigns.Legend>();
+                for(var route:routes){
+                    String label=route.side()==0?"直行":route.side()<0?"左转":"右转";
+                    words.put(route.id(),GuideSigns.Legend.EMPTY.with(GuideSigns.Field.MAIN,label));
+                }
+                // Many authored approaches have only 30 m before the taper.
+                // Stay inside the road and quote the actual distance to it.
+                for(double lead=Math.min(100,first-3);lead>=2;lead-=2){
+                    double at=reverse?length-first+lead:first-lead;
+                    var road=host.owner(at);var row=host.path().station(at);var center=row.center();
+                    if(occupied.stream().anyMatch(p->p.distance(center)<6))continue;
+                    var flow=reverse?CrossSection.Flow.REVERSE:CrossSection.Flow.FORWARD;
+                    if(LaneTapers.lanes(road.edge().profile()).stream().noneMatch(l->l.flow()==flow))continue;
+                    words.put(GuideSigns.HEADER,GuideSigns.Legend.EMPTY.with(GuideSigns.Field.EXIT,highway?"JCT":"IC")
+                            .with(GuideSigns.Field.DISTANCE,Math.round(lead)+" m"));
+                    double norm=Math.hypot(row.rightX(),row.rightZ());
+                    var sign=new Gantries.Gantry(id,center,Math.max(5.5,road.edge().clearance()+.65),
+                            Gantries.Kind.JUNCTION,reverse,"","",256).withRoutes(routes).withLegends(words)
+                            .withPost(center,new Gantries.ForkPost(row.rightX()/norm,row.rightZ()/norm,false));
+                    if(!clear(sign,road,obstacles))continue;
+                    var previous=prior.get(id);
+                    if(previous!=null)sign=retainContent(sign,previous);
+                    additions.computeIfAbsent(road.edge().id(),key->new ArrayList<>()).add(sign);
+                    occupied.add(center);break;
+                }
+            }
+        }
+    }
+    private static List<GuideSigns.Branch> diagram(RampMouths.Layout layout,List<RampMouths.Mouth> exits,
+            List<RampMouths.Alignment> starters,Point3 inbound,int side,boolean terminal){
+        var routes=new ArrayList<GuideSigns.Branch>();
+        if(!terminal)routes.add(GuideSigns.THROUGH);
+        var seen=Collections.newSetFromMap(new IdentityHashMap<RampMouths.Alignment,Boolean>());
+        var pending=new ArrayDeque<>(starters);
+        while(!pending.isEmpty()){
+            var arm=pending.removeFirst();
+            if(!seen.add(arm))continue;
+            var piece=arm.pieces().get(0).edge().interchange();
+            if(piece==null||InterchangeLayout.weavingSide(arm.profile())!=0)continue;
+            // A second movement may depart from an intermediate ramp station
+            // or a common end node. Do not count the shared stem as a turn.
+            for(var exit:exits)if(exit.host()==arm)pending.add(exit.ramp());
+            UUID end=arm.pieces().get(arm.pieces().size()-1).end().id();
+            for(var next:layout.alignments())if(next.laneConnector()&&next.pieces().get(0).start().id().equals(end))
+                pending.add(next);
+            if(piece.name().startsWith("共用汇"))continue;
+            var out=RampMouths.tangent(arm.fromEnd(false,0));
+            double turn=inbound.x()*out.z()-inbound.z()*out.x();
+            int direction=Math.abs(turn)<.12?side:turn<0?-1:1;
+            if(direction==0)continue;
+            var form=piece.name().endsWith(" 环绕")?GuideSigns.Form.LOOP:
+                piece.name().contains("非定向")?GuideSigns.Form.INDIRECT:GuideSigns.Form.DIRECT;
+            routes.add(new GuideSigns.Branch(routeKey("turn:",arm),direction,form,""));
+        }
+        return routes;
     }
     /** Stable ownership makes generated nose signs part of the ramp's edit/undo/delete transaction. */
     public static UUID freeRampSignId(UUID alignment){

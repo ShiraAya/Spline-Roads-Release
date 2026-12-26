@@ -1,5 +1,6 @@
 package com.sora.splineroads.editor;
 
+import com.sora.splineroads.graph.ForceBuild;
 import com.sora.splineroads.HandPaving;
 import com.sora.splineroads.ParkingFloor;
 import com.sora.splineroads.editor.ParkingLayout.Bounds;
@@ -36,6 +37,7 @@ public final class ParkingArea {
     }
 
     static void clearance(Level level,AABB box){
+        if (ForceBuild.enabled()) return;
         var decor=level instanceof ServerLevel server?StreetDecorStore.server(server):StreetDecorStore.client(level);
         if(decor.overlaps(box))throw new IllegalArgumentException("范围内有既有设施");
         if(ContinuousCollision.decorationTop(level,box,box.minY)>box.minY ||
@@ -53,7 +55,9 @@ public final class ParkingArea {
         return new IllegalArgumentException(BuiltInRegistries.BLOCK.getKey(state.getBlock())+" · "+at.toShortString());
     }
     private static void protect(Level level,BlockPos at,BlockState state){
-        if(state.is(Blocks.BEDROCK)||RoadCollisionBlocks.isDeck(state)) throw blocked(at,state);
+        if(ForceBuild.enabled()) return;
+        if(state.is(Blocks.BEDROCK)) throw blocked(at,state);
+        if(RoadCollisionBlocks.isDeck(state)) throw blocked(at,state);
         if(level instanceof ServerLevel server && state.is(Blocks.LIGHT)
                 && TerrainEdits.roadLight(GraphStorage.stored(server),at))
             throw new IllegalArgumentException("与 SR 道路光源重叠 · "+at.toShortString());
@@ -94,9 +98,9 @@ public final class ParkingArea {
             var state=level.getBlockState(base);
             data.states[data.offset(i,j,0)]=state;
             hash=31*hash+Block.getId(state);
-            if(!paving){
+            if(!paving&&(!ForceBuild.enabled()||state.getBlock() instanceof ParkingFloor)){
                 if(!(state.getBlock() instanceof ParkingFloor))throw new IllegalArgumentException("越出停车场地面，请先铺设地面");
-                if(state.getValue(ParkingFloor.MARK)!=ParkingFloor.Mark.FREE)throw new IllegalArgumentException("与已有停车区重叠，请重新框选");
+                if(!ForceBuild.enabled()&&state.getValue(ParkingFloor.MARK)!=ParkingFloor.Mark.FREE)throw new IllegalArgumentException("与已有停车区重叠，请重新框选");
             }else{
                 protect(level,base,state);
                 if(state.is(Blocks.WATER))water++;
@@ -165,6 +169,15 @@ public final class ParkingArea {
         void change(Level level,BlockPos pos,BlockState block,TerrainEdits.State after){
             var before=block.hasBlockEntity()&&level instanceof ServerLevel server ? TerrainEdits.State.raw(server,pos)
                 : block.isAir()?TerrainEdits.AIR:new TerrainEdits.State(block,null);
+            // An overhead bridge or lamp may pass through the requested
+            // clearance. Record an exact observation without dismantling it.
+            // At an actual stop location wheelStop folds this same before-image
+            // into the reversible placement.
+            if(ForceBuild.enabled()&&(RoadCollisionBlocks.isDeck(block)||block.is(Blocks.LIGHT)
+                    ||block.is(RoadCollisionBlocks.DRY_LINING.get()))){
+                extras.put(pos,new TerrainEdits.Delta(pos,before,before));
+                return;
+            }
             if(!before.equals(after))extras.put(pos,new TerrainEdits.Delta(pos,before,after));
         }
         Map<BlockPos,TerrainEdits.Delta> extraChanges(ParkingLayout lot){
@@ -210,7 +223,10 @@ public final class ParkingArea {
             Direction near=lot.alongX()?Direction.NORTH:Direction.WEST;
             var before=source.before(x,z,0);
             var mark=ParkingFloor.Mark.of(edge(cell.side(),left),edge(cell.back(),near));
-            edits.add(new TerrainEdits.Delta(base,before,new TerrainEdits.State(before.block().setValue(ParkingFloor.MARK,mark),null)));
+            // A forced standalone marking supplies asphalt only on missing
+            // tiles. Keep any existing finish and the exact original snapshot.
+            var tile=before.block().getBlock() instanceof ParkingFloor?before.block():Objects.requireNonNull(floor);
+            edits.add(new TerrainEdits.Delta(base,before,new TerrainEdits.State(tile.setValue(ParkingFloor.MARK,mark),null)));
             if(stops&&cell.stop()!=ParkingLayout.Stop.NONE){
                 var pos=base.above();
                 var stop=new TerrainEdits.State(HandPaving.stop(cell.stop(),left),null);

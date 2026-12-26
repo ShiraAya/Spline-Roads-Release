@@ -7,7 +7,21 @@ import net.minecraft.nbt.CompoundTag;
 
 final class GantryPanel {
     private final EditorScreen screen;
-    private int index;
+    private int index, page;
+    private UUID editingId;
+    private List<Gantries.Gantry> displayed=List.of();
+    // The commit reply can arrive before the client receives the new road.
+    // Rebuild once when the list actually changes. Never reselect an editing target.
+    void syncList(){
+        if(!adding()||screen.busy())return;
+        var road=screen.inspected();
+        if(road==null)return;
+        var next=road.segment().edge().gantries();
+        if(displayed.equals(next))return;
+        if(next.size()>displayed.size())page=(next.size()-1)/6;
+        screen.redraw();
+    }
+    boolean adding(){return index<0;}
     private Gantries.Kind kind;
     private String meters,height,visible,title,subtitle,error="";
     private boolean reverse,picking,lifting,hidden,commitAfterPreview,heightCustomized;
@@ -71,6 +85,17 @@ final class GantryPanel {
     }
     GantryPanel(EditorScreen screen){this.screen=screen;}
     private void changed(){commitAfterPreview=false;screen.clearTaperPreview();}
+    private void edit(UUID id){
+        var road=screen.inspected();if(road==null){screen.returnToFacilities();return;}
+        var signs=road.segment().edge().gantries();
+        for(int i=0;i<signs.size();i++)if(signs.get(i).id().equals(id)){
+            screen.inspectGantryRoad(road);
+            screen.setMessage("正在编辑已有标牌，点击保存修改生效");
+            select(i);
+            return;
+        }
+        error="标牌已变化，请重新选择";screen.redraw();
+    }
     void select(int value){
         var road=screen.inspected();if(road==null){screen.returnToFacilities();return;}
         if(value>=0&&value<road.segment().edge().gantries().size()&&!road.segment().edge().gantries().get(value).kind().available()){
@@ -78,6 +103,8 @@ final class GantryPanel {
         }
         changed();
         legends.clear();routes=List.of();originalKind=null;ghostValue=null;pose=FacilityTransform.Pose.IDENTITY;lifting=false;hidden=false;branchIndex=0;lanes.clear();activeLane=0;var fixtures=road.segment().edge().gantries();picking=false;index=Math.max(-1,Math.min(value,fixtures.size()-1));error="";
+        editingId=index<0?null:fixtures.get(index).id();
+        page=Math.max(0,index)/6;
         if(index<0){
             kind=Gantries.Kind.SIGN;reverse=road.segment().edge().profile().oneWayFlow()==CrossSection.Flow.REVERSE;meters=format(road.ribbon().length()/2);height=Double.toString(Gantries.defaultClearance(kind));heightCustomized=false;visible="128";title="";subtitle="";
             advance=AdvanceSigns.Options.DEFAULT.withTraffic(AdvanceSigns.leftTraffic(road.segment().edge().profile()));
@@ -115,13 +142,17 @@ final class GantryPanel {
     void controls(){
         var road=screen.inspected();if(road==null)return;
         int w=screen.logicalWidth(),r=w-227;var entries=road.segment().edge().gantries();
-        screen.control(18,100,148,27,"新建龙门架",index<0,()->select(-1));
-        int page=Math.max(0,index)/6;
+        displayed=entries;
+        screen.control(18,100,148,27,"新建龙门架",index<0,()->{
+            screen.setMessage("点选安装位置，或从左侧列表编辑已有标牌");
+            select(-1);
+        });
+        page=Math.min(page,Math.max(0,entries.size()-1)/6);
         for(int i=page*6;i<Math.min(entries.size(),page*6+6);i++){
-            int k=i;var g=entries.get(i);screen.control(18,139+(i%6)*30,148,25,g.text().isBlank()?g.kind().label:g.text(),index==i,()->select(k));
+            var g=entries.get(i);screen.control(18,139+(i%6)*30,148,25,"编辑 · "+(g.text().isBlank()?g.kind().label:g.text()),g.id().equals(editingId),()->edit(g.id()));
         }
-        if(page>0)screen.control(18,333,70,23,"上一页",false,()->select((page-1)*6));
-        if((page+1)*6<entries.size())screen.control(93,333,70,23,"下一页",false,()->select((page+1)*6));
+        if(page>0)screen.control(18,333,70,23,"上一页",false,()->{page--;screen.redraw();});
+        if((page+1)*6<entries.size())screen.control(93,333,70,23,"下一页",false,()->{page++;screen.redraw();});
         screen.control(r+13,97,190,24,kind.label,false,()->{
             var enabled=Arrays.stream(Gantries.Kind.values()).filter(Gantries.Kind::available).toList();kind=enabled.get((enabled.indexOf(kind)+1)%enabled.size());
             if(index<0&&!heightCustomized)height=Double.toString(Gantries.defaultClearance(kind));
@@ -163,7 +194,7 @@ final class GantryPanel {
         if(screen.busy())return;
         var s=screen.inspected();if(s==null)return;
         try{
-            var t=new CompoundTag();if(index>=0)t.putUUID("FixtureId",s.segment().edge().gantries().get(index).id());
+            var t=new CompoundTag();if(index>=0)t.putUUID("FixtureId",editingId);
             t.putBoolean("Remove",remove);
             if(!remove){
                 t.putBoolean("Hidden",hidden);t.put("Pose",com.sora.splineroads.editor.GraphStorage.facilityPose(pose));t.put("Advance",com.sora.splineroads.editor.GraphStorage.gantryOptions(advance));t.putDouble("Station",Double.parseDouble(meters));t.putDouble("Height",Double.parseDouble(height));t.putDouble("Visible",Double.parseDouble(visible));
@@ -190,7 +221,7 @@ final class GantryPanel {
         var road=screen.inspected();if(road==null)return null;
         try{
             var at=road.ribbon().station(Double.parseDouble(meters)).center();
-            return new Gantries.Gantry(index<0?new UUID(0,0):road.segment().edge().gantries().get(index).id(),at,
+            return new Gantries.Gantry(index<0?new UUID(0,0):editingId,at,
                 Double.parseDouble(height),kind,reverse,title,subtitle,Double.parseDouble(visible),lanes,0,choices(),legends).withRoutes(choices()).withPose(pose).withAdvance(advance);
         }catch(IllegalArgumentException ex){return null;}
     }
@@ -219,7 +250,7 @@ final class GantryPanel {
     void draw(GuiGraphics g){
         int w=screen.logicalWidth(),r=w-227;
         marker(g);g.fill(0,0,w,36,EditorStyle.PANEL);g.fill(0,459,w,506,EditorStyle.PANEL);
-        label(g,"SPLINE ROADS / 3.1.0",15,11);label(g,"龙门架与标牌",w/3,11);
+        label(g,"SPLINE ROADS / 3.1.1",15,11);label(g,adding()?"新建龙门架":"编辑龙门架",w/3,11);
         EditorStyle.box(g,10,48,167,349,EditorStyle.PANEL,EditorStyle.LINE);label(g,"道路设施",19,65);
         EditorStyle.box(g,r,48,217,screen.rightPanelHeight(48),EditorStyle.PANEL,EditorStyle.LINE);label(g,"架体与朝向",r+13,69);label(g,"里程 / m",r+13,134);label(g,"净高 / m",r+111,134);
         if(kind==Gantries.Kind.SERVICE_AREA){

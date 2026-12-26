@@ -60,6 +60,11 @@ public final class Streetscape {
         for(int i=1;i<bands.size()-1;i++)if(convertedMedian(profile,i))green.add(bands.get(i).id());
         double start=path.stations().get(0).length(),end=path.length(),fullEnd=s.ribbon().length();
         var ticks=new TreeSet<Double>();ticks.add(start);ticks.add(end);
+        var tunnelWall=RoadCut.MedianWall.forEdge(edge);
+        if(tunnelWall!=null)for(var span:edge.excavation().spans())if(span.roof()){
+            if(span.from()>start&&span.from()<end)ticks.add(span.from());
+            if(span.to()>start&&span.to()<end)ticks.add(span.to());
+        }
         for(var st:path.stations())ticks.add(st.length());
         if(edge.form()!=null)for(var gap:edge.surfaceForm().medianGaps())for(double d:new double[]{gap.from(),gap.to()})if(d>start&&d<end)ticks.add(d);
         for(double d=Math.floor(start)+1;d<end;d++)ticks.add(d);
@@ -91,7 +96,9 @@ public final class Streetscape {
             // Its edge needs a continuous guard even before the first bridge pier.
             boolean left=manual||accessSlope||edge.supports().raised(mid,-1),right=manual||accessSlope||edge.supports().raised(mid,1);
             var section=new Section(a,b,mid,left||right);
+            boolean enclosed=tunnelWall!=null&&RoadCut.roofAt(edge.excavation(),mid)&&tunnelWall.active(edge,path,mid);
             if(section.raised()&&!bakedMedian)for(var line:yellow){
+                if(enclosed&&Math.abs(line.x()-tunnelWall.center())<=tunnelWall.width()*.5)continue;
                 if(LaneTapers.opposingTraffic(profile,path.station(mid))&&!path.dividerOpening(mid,line.x(),0)&&!masked(a,b,line.x(),.64,openings))bandRails.computeIfAbsent("yellow:"+line.key(),k->new ArrayList<>()).add(new Rail(section,line.x(),line.height(),highway));
             }
             for(var span:edge.tapers()){
@@ -125,6 +132,9 @@ public final class Streetscape {
                 if(divider&&Math.max(a.at(center-w/2).distance(a.at(center+w/2)),b.at(center-w/2).distance(b.at(center+w/2)))<1e-5)continue;
                 boolean central=divider&&retained.stream().anyMatch(d->d.contains(center,0));
                 if(bakedMedian&&divider)continue;
+                // Keep all verge furniture. Only the median occupied by the
+                // tunnel partition loses its hedge, noise screen or guardrail.
+                if(enclosed&&Math.abs(center-tunnelWall.center())<(w+tunnelWall.width())*.5-1e-7)continue;
                 var strip=strips.get(band.id());
                 var kind=section.raised()&&green.contains(band.id())?CrossSection.Kind.BARRIER:band.kind();
                 Section base;

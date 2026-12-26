@@ -1,5 +1,6 @@
 package com.sora.splineroads.editor;
 
+import com.sora.splineroads.graph.ForceBuild;
 import com.sora.splineroads.graph.*;
 import com.sora.splineroads.RoadCollisionBlocks;
 import com.sora.splineroads.editor.TerrainEdits.Delta;
@@ -288,7 +289,7 @@ final class MetroBed {
         return cells;
     }
     private static RoadGraph.Track track(Span s){
-        return new RoadGraph.Track(List.of(MetroRails.rail(s).getHexId()),s.samples().stream().map(MetroBed::point).toList());
+        return new RoadGraph.Track(List.of(MetroRails.railId(s)),s.samples().stream().map(MetroBed::point).toList());
     }
     private static BridgePiers.Layout piers(MetroPlan plan,RoadRibbon path,List<RoadEnvelope.Deck> decks,Span span){
         // Platform supports pass underneath the whole concourse rather than
@@ -453,6 +454,9 @@ final class MetroBed {
                     return false;
                 }
                 for(var d:edits){
+                    // A forced overlay can replace an older plate. On undo the
+                    // validated pre-build block image, including its NBT, wins.
+                    if(undo&&ForceBuild.enabled()&&projected.containsKey(d.pos())&&d.before().equals(projected.get(d.pos())))continue;
                     if(undo||!d.before().block().isAir()||!RoadCollisionBlocks.isDeck(d.after().block()))
                         throw new MetroSurvey.Conflict(d.pos(),"地铁路基与已有道路铺面相交");
                     pavement.put(d.pos(),d.after());
@@ -464,9 +468,10 @@ final class MetroBed {
             }
             while(merged<input.size()){
                 var d=input.get(merged++);var plate=pavement.remove(d.pos());
-                if(RoadCollisionBlocks.isDeck(d.before().block())){
-                    if(!sameRaster(plate,d.before())||(replay?!d.before().equals(d.after()):!d.after().block().isAir()))
-                        throw MetroSurvey.wrongBed(d.pos());
+                boolean oldPlate=RoadCollisionBlocks.isDeck(d.before().block());
+                boolean preserve=oldPlate&&sameRaster(plate,d.before())&&(replay?d.before().equals(d.after()):d.after().block().isAir());
+                if(oldPlate&&!preserve&&!ForceBuild.enabled())throw MetroSurvey.wrongBed(d.pos());
+                if(preserve){
                     d=new Delta(d.pos(),d.before(),d.before());
                     plates--;
                 }else if(replay){

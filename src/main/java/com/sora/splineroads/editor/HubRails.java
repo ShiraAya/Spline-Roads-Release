@@ -41,6 +41,10 @@ final class HubRails {
    }
 
    static ZoneJobs.Page journal(StreetZone.Lot lot, List<TerrainEdits.Delta> changes, EditHistory.Change roads, UUID project, MetroPlan plan, boolean undo) {
+      return journal(lot, changes, roads, project, plan, undo, false);
+   }
+
+   static ZoneJobs.Page journal(StreetZone.Lot lot, List<TerrainEdits.Delta> changes, EditHistory.Change roads, UUID project, MetroPlan plan, boolean undo, boolean forced) {
       List<TerrainEdits.Delta> forward = changes;
       if (undo) {
          ArrayList<TerrainEdits.Delta> original = new ArrayList<>(changes.size());
@@ -53,7 +57,7 @@ final class HubRails {
       }
 
       MetroPage receipt = MetroPage.create(project, plan, forward);
-      MetroPage.Ready ready = receipt.prepare(null, undo);
+      MetroPage.Ready ready = receipt.prepare(null, undo, forced);
       return new ZoneJobs.Page(lot, ready.changes(), ready.journal(), roads, receipt);
    }
 

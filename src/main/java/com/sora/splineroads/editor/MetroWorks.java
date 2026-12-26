@@ -1,5 +1,6 @@
 package com.sora.splineroads.editor;
 
+import com.sora.splineroads.graph.ForceBuild;
 import com.sora.splineroads.graph.RoadGraph;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -216,7 +217,7 @@ public final class MetroWorks {
             }
 
             BlockState before = out.blocks.putIfAbsent(px, Blocks.AIR.defaultBlockState());
-            if (before != null && !before.isAir()) {
+            if (before != null && !before.isAir() && !ForceBuild.enabled()) {
                throw new MetroSurvey.Conflict(px, "桥墩与站体重叠");
             }
          }
@@ -232,7 +233,7 @@ public final class MetroWorks {
          for (BlockPos px : MetroBed.fittingCells(beds)) {
             if (alignment.owns(px.getX(), px.getZ())) {
                BlockState block = out.blocks.get(px);
-               if (block != null && !block.isAir() && !canopy(plan, px, block)) {
+               if (block != null && !block.isAir() && !canopy(plan, px, block) && !ForceBuild.enabled()) {
                   throw new MetroSurvey.Conflict(px, "高架铁路护栏或接触网与站体重叠");
                }
 
@@ -252,6 +253,13 @@ public final class MetroWorks {
 
          for (BlockPos pxx : existing) {
             if (out.blocks.containsKey(pxx)) {
+               // A shared native node is already owned by the earlier project.
+               // Keep its block and data instead of replacing it with a bore.
+               if (ForceBuild.enabled()) {
+                  out.blocks.remove(pxx);
+                  out.signs.remove(pxx);
+                  continue;
+               }
                throw new MetroSurvey.Conflict(pxx, "站体或正线与既有节点重叠");
             }
          }

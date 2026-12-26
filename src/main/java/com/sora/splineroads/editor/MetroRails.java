@@ -5,15 +5,18 @@ import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.phys.Vec3;
-import org.mtr.core.data.Position;
-import org.mtr.core.data.Rail;
-import org.mtr.core.data.TransportMode;
-import org.mtr.core.tool.Angle;
-import org.mtr.libraries.it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 /** Loaded only behind the version-checked MTR bridge. Coordinates stay in
  * node blocks until RailMath supplies physical centreline coordinates. */
 final class MetroRails {
+    /** Both APIs use clockwise 22.5 degree increments from east. */
+    private enum Angle {
+        E,SEE,SE,SSE,S,SSW,SW,SWW,W,NWW,NW,NNW,N,NNE,NE,NEE;
+        final double sin=Math.sin(Math.toRadians(ordinal()*22.5));
+        final double cos=Math.cos(Math.toRadians(ordinal()*22.5));
+        Angle add(Angle angle){return values()[(ordinal()+angle.ordinal())&15];}
+        Angle getOpposite(){return add(W);}
+    }
     private final List<Span> spans=new ArrayList<>();
     private final Direction forward;
     private final Angle along;
@@ -56,57 +59,14 @@ final class MetroRails {
     static MetroPlan plan(Request request,int sidingAngle){
         return new MetroRails(request).build(sidingAngle);
     }
-    private static Position position(BlockPos p){return new Position(p.getX(),p.getY(),p.getZ());}
-
-    /** Platform rail endpoints are ordered in service direction. MTR's
-     * newPlatformRail and newTurnBackRail carry their own operational flags.
-     * Only the common lead to the siding needs two-way ordinary running. */
-    static Rail rail(Span s){
-        var p=position(s.from());var q=position(s.to());
-        var a=Angle.values()[s.angle1()];var b=Angle.values()[s.angle2()];
-        var style=ObjectArrayList.of("default");
-        var mode=TransportMode.TRAIN;
-        double run=Math.hypot(q.getX()-p.getX(),q.getZ()-p.getZ());
-        double rise=Math.abs(q.getY()-p.getY());
-        double radius=rise==0?0:Math.min(600,run*run/(10*rise));
-        var shape=rise==0?Rail.Shape.QUADRATIC:Rail.Shape.TWO_RADII;
-        return switch(s.kind()){
-            // SR specifies grade and radius, with neutral cant at all MTR 4.1 tilt points.
-            case PLATFORM -> Rail.newPlatformRail(p,a,q,b,shape,radius,0L,0,0,0,0,0,0,0,0,0,0,0,style,mode);
-            case TURNBACK -> Rail.newTurnBackRail(p,a,q,b,shape,radius,0L,0,0,0,0,0,0,0,0,0,0,0,style,mode);
-            case ACCESS -> Rail.newRail(p,a,q,b,shape,radius,0L,0,0,0,0,0,0,0,0,0,0,0,style,40,40,false,false,true,false,true,mode);
-            case MAIN -> Rail.newRail(p,a,q,b,shape,radius,0L,0,0,0,0,0,0,0,0,0,0,0,style,80,0,false,false,true,false,true,mode);
-        };
+    static String railId(Span s){
+        return MetroRails4.railId(s);
     }
     private void add(BlockPos p,Angle a,BlockPos q,Angle b,Kind kind,int station,int track){
-        var rail=rail(new Span(p,q,a.ordinal(),b.ordinal(),kind,station,track,List.of()));
-        boolean reverse=position(p).compareTo(position(q))>0;
-        var math=rail.railMath;
-        double length=math.getLength();
-        if(!rail.isValid()||!Double.isFinite(length)||length<=0)
-            throw new IllegalArgumentException("MTR 轨道无法连接，请调整节点 · "+p.toShortString());
-        var radii=math.getHorizontalRadii();
-        for(double r:new double[]{radii.leftDouble(),radii.rightDouble()})
-            if(r>0&&r<12)throw new IllegalArgumentException("弯道过急，请拉开轨道节点 · "+p.toShortString());
-        if(Math.abs(p.getY()-q.getY())>length*.2)
-            throw new IllegalArgumentException("高差过大，请增大站距或调低高差 · "+p.toShortString());
-        int n=(int)Math.ceil(length/.65);
-        var samples=new ArrayList<Vec3>(n+1);
-        for(int i=0;i<=n;i++){
-            var v=math.getPosition(length*i/n,reverse);
-            var sample=new Vec3(v.x(),v.y(),v.z());
-            if(!Double.isFinite(v.x()+v.y()+v.z())||i>0&&sample.distanceTo(samples.get(i-1))>.75)
-                throw new IllegalArgumentException("MTR 轨道不连续，请调整站位 · "+p.toShortString());
-            samples.add(sample);
-        }
-        if(samples.get(0).distanceTo(Vec3.atBottomCenterOf(p))>.03
-                ||samples.get(n).distanceTo(Vec3.atBottomCenterOf(q))>.03
-                ||!tangent(samples.get(1).subtract(samples.get(0)),a)
-                ||!tangent(samples.get(n-1).subtract(samples.get(n)),b))
-            throw new IllegalArgumentException("轨道朝向不符，请调整节点 · "+p.toShortString());
+        var span=new Span(p,q,a.ordinal(),b.ordinal(),kind,station,track,List.of());
+        var samples=MetroRails4.samples(span);
         spans.add(new Span(p,q,a.ordinal(),b.ordinal(),kind,station,track,samples));
     }
-    private static boolean tangent(Vec3 v,Angle a){return v.x()*a.cos+v.z()*a.sin>v.horizontalDistance()*.995;}
     private void link(BlockPos p,Angle a,BlockPos q,Angle b,int track){
         if(track==1)add(p,a,q,b,Kind.MAIN,-1,track);
         else add(q,b,p,a,Kind.MAIN,-1,track);

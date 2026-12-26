@@ -165,7 +165,45 @@ public final class FreeRampPlanner {
         var b=old==null||old.endTerminal().oppositeFlow()!=draft.endTerminal().oppositeFlow()
                 ?attachmentSlot(draft.endTerminal(),draft,graph,draft.reverseFlow()):draft.endTerminal();
         var adjusted=draft.withStartTerminal(a).withEndTerminal(b);
-        return old==null?adjusted:storedContinuations(graph,adjusted,old);
+        return old==null?adjusted:retainedForks(graph,graph,storedContinuations(graph,adjusted,old));
+    }
+
+    /** Reuse the actual junction when a stored Y branch is rebuilt. Subdivision
+     * changes the sampled arc length slightly. Applying the old, pre-cut meter
+     * to an already cut curve would split off a sliver beside the socket.
+     * Never transfer an attachment across a changed pick, host or port. */
+    private static FreeRampDraft retainedForks(RoadGraph live,RoadGraph working,FreeRampDraft draft){
+        for(boolean first:new boolean[]{true,false}){
+            var spec=first?draft.startTerminal():draft.endTerminal();
+            if(spec.kind()!=TerminalKind.RAMP_FORK||spec.hostAlignmentId()==null)continue;
+            var end=live.node(id(draft.alignmentId(),first?"start":"end"));
+            if(end==null||end.socket()==null)continue;
+            boolean unchanged=live.edges().stream().anyMatch(e->e.freeRamp()!=null
+                    &&(first?e.start():e.end()).equals(end.id())
+                    &&spec.equals(first?e.freeRamp().startTerminal():e.freeRamp().endTerminal()));
+            if(!unchanged)continue;
+            var node=end.socket().hostNode();
+            var before=live.node(node);var now=working.node(node);
+            if(before==null||now==null||!before.position().equals(now.position()))continue;
+            RoadGraph.Edge selected=null;
+            double station=0;
+            for(var edge:working.edges()){
+                if(!edge.alignment().equals(spec.hostAlignmentId())||(!node.equals(edge.start())&&!node.equals(edge.end())))continue;
+                var road=working.segment(edge.id());
+                if(!LaneJunctions.attached(end,road)||LaneTapers.lanes(edge.profile()).stream().noneMatch(l->l.id().equals(spec.laneId())))continue;
+                boolean start=node.equals(edge.start());
+                double at=edge.paintPhase()+(start?0:road.ribbon().length());
+                if(Math.abs(at-spec.hostStation())>.15)continue; // Same mount identity window as splitHosts.
+                selected=edge;station=at;
+                if(start)break;
+            }
+            if(selected==null)continue;
+            var anchored=new TerminalSpec(spec.kind(),selected.id(),spec.hostAlignmentId(),station,
+                    spec.laneId(),spec.side(),spec.taperMode(),spec.taperLength(),spec.noseGuardLength(),
+                    spec.freePosition(),spec.snapNodeId(),spec.oppositeFlow(),spec.divider());
+            draft=first?draft.withStartTerminal(anchored):draft.withEndTerminal(anchored);
+        }
+        return draft;
     }
 
     /** Older saves can retain the original pointer band even when travel required
@@ -198,7 +236,12 @@ public final class FreeRampPlanner {
         String own=prefix(draft.alignmentId(),departure!=draft.reverseFlow());
         var slots=LaneTapers.lanes(profile);var owned=slots.stream().filter(l->l.id().startsWith(own))
                 .min(Comparator.comparingDouble(l->side*l.center())).orElse(null);
+        // A previous taper can leave a fully collapsed owned band in
+        // this work section. Its neighbour after a cut need not contain
+        // that band. Never use such a phantom lane as a new predecessor.
+        var frame=resolved.host().ribbon().station(resolved.localStation());
         var outer=slots.stream().filter(l->l.flow()==lane.flow()&&!l.id().startsWith(own)&&
+                        (!l.id().startsWith(RampSections.ADDED_PREFIX)||LaneTapers.physicalWidth(l,frame)>1e-5)&&
                         (owned==null||side*l.center()<side*owned.center()))
                 .max(Comparator.comparingDouble(l->side*l.center())).orElse(lane);
         return new TerminalSpec(spec.kind(),resolved.host().edge().id(),resolved.host().edge().alignment(),spec.hostStation(),outer.id(),
@@ -236,9 +279,13 @@ public final class FreeRampPlanner {
         do{
             again=false;
             for(var entry:drafts.entrySet()){
-                if(alreadyPlanned.contains(entry.getKey())||affected.contains(entry.getKey()))continue;
-                var draft=entry.getValue();
-                if(FreeRampGeometry.dependencies(draft).stream().noneMatch(changed::contains))continue;
+                if(affected.contains(entry.getKey()))continue;
+                // A freshly planned branch already used the pending host edits. But
+                // rebuilding a parent ramp replaces its work pieces, including a
+                // child's Y socket. Reapply that child after the parent in this
+                // transaction, even if the child initiated the edit.
+                var triggers=alreadyPlanned.contains(entry.getKey())?affected:changed;
+                if(FreeRampGeometry.dependencies(entry.getValue()).stream().noneMatch(triggers::contains))continue;
                 affected.add(entry.getKey());changed.add(entry.getKey());again=true;
             }
         }while(again);
@@ -270,7 +317,7 @@ public final class FreeRampPlanner {
                     .orElseThrow(()->new IllegalArgumentException("匝道端头形成循环依赖，请重新选择接入道路"));
             graph=RoadGraph.restore(Math.max(1,live.revision()),all.values());
             var draft=drafts.get(next);
-            incorporate.accept(plan(graph,owners.get(next),storedContinuations(live,draft,draft),true,previousSigns.get(next)).change());remaining.remove(next);
+            incorporate.accept(plan(graph,owners.get(next),retainedForks(live,graph,storedContinuations(live,draft,draft)),true,previousSigns.get(next)).change());remaining.remove(next);
         }
         return new EditHistory.Change(base.id(),List.copyOf(before.values()),List.copyOf(after.values()));
     }
@@ -447,6 +494,18 @@ public final class FreeRampPlanner {
             var upstream=chain(mount,false,length);
             boolean permanent=!departure&&!auxiliary;
             var downstream=chain(mount,true,permanent?Double.POSITIVE_INFINITY:length);
+            // A fork feeds another ramp here. Its added lane has no receiving
+            // socket of its own at the far end of that ramp. Merge it back into
+            // the through lane before that socket, never leave a full-width stub.
+            // An open-ended host can still take the permanent added lane.
+            if(permanent&&kind==TerminalKind.RAMP_FORK&&term.host().edge().freeRamp()!=null&&!downstream.isEmpty()){
+                var last=downstream.get(downstream.size()-1);
+                var outlet=last.to()>last.from()?last.road().end():last.road().start();
+                if(outlet.socket()!=null){
+                    permanent=false;
+                    downstream=chain(mount,true,length);
+                }
+            }
             double beforeLength=upstream.isEmpty()?0:upstream.get(upstream.size()-1).end();
             double afterLength=downstream.isEmpty()?0:downstream.get(downstream.size()-1).end();
             // An emergency shoulder belongs to the shared pavement on the split

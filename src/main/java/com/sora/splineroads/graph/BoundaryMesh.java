@@ -84,6 +84,17 @@ public final class BoundaryMesh {
       boolean rightWalk,
       boolean capNeedsSkin
    ) {
+      return generate(ribbon, width, structure, left, right, terrain, neighbors, leftLift, rightLift, lining,
+         leftWalk, rightWalk, capNeedsSkin, leftLift > 0 ? "minecraft:smooth_stone" : "splineroads:road/asphalt",
+         rightLift > 0 ? "minecraft:smooth_stone" : "splineroads:road/asphalt");
+   }
+
+   /** A non-road bore has an inset or independent shell and no road-edge seat. */
+   public static List<Face> generate(RoadRibbon ribbon, double width, RoadGraph.Structure structure,
+                                     Policy left, Policy right, Terrain terrain, List<RoadEnvelope.Deck> neighbors,
+                                     double leftLift, double rightLift, RoadCut.Layout lining,
+                                     boolean leftWalk, boolean rightWalk, boolean capNeedsSkin,
+                                     String leftSeat, String rightSeat) {
       if (structure == RoadGraph.Structure.ELEVATED) {
          return List.of();
       } else {
@@ -99,6 +110,10 @@ public final class BoundaryMesh {
                HashMap<Double, Double> closedHeights = new HashMap<>();
                HashMap<Double, Double> wallHeights = new HashMap<>();
                BoundaryMesh.End lastContour = null;
+               String seat = side < 0 ? leftSeat : rightSeat;
+               int lastWall = -1;
+               RoadRibbon.Station wallA = null, wallB = null;
+               Point3 edgeA = null, edgeB = null;
 
                for (int i = 1; i < stations.size(); i++) {
                   RoadRibbon.Station a = stations.get(i - 1);
@@ -147,6 +162,7 @@ public final class BoundaryMesh {
                   }
 
                   double previous = 0.0;
+                  int seam = -1;
                   Iterator<Double> iterator = simple ? null : cuts.iterator();
                   BoundaryMesh.End shared = null;
                   boolean reuse = false;
@@ -189,8 +205,40 @@ public final class BoundaryMesh {
                               double height = wall;
                               double vertical = verticalWall;
                               boolean covered = roof;
-                              BoundaryMesh.Survey survey = t -> endAt(a, b, start, finish, t, side, local, terrain, height, covered, vertical);
-                              lastContour = contour(out, previous, f, survey, side, nearby, roof ? null : terrain, Math.max(wall, local.height()), lastContour);
+                              BoundaryMesh.Survey survey;
+                              double lo = previous, hi = f;
+                              if (seat != null && spanIndex < spans.size() && spans.get(spanIndex).from() <= meter) {
+                                 // Surveyed walls are straight chords between metre marks.
+                                 // The road ribbon uses different knots. Interpolating its
+                                 // normals here leaves narrow wedges outside a curved wall.
+                                 RoadCut.Span span = spans.get(spanIndex);
+                                 if (lastWall != spanIndex) {
+                                    boolean consecutive = wallB != null && wallB.length() == span.from();
+                                    wallA = consecutive ? wallB : ribbon.station(span.from());
+                                    edgeA = consecutive ? edgeB : wallA.at(offset);
+                                    wallB = ribbon.station(span.to());
+                                    edgeB = wallB.at(offset);
+                                    lastWall = spanIndex;
+                                 }
+                                 var p = wallA;
+                                 var q = wallB;
+                                 var u = edgeA;
+                                 var v = edgeB;
+                                 survey = t -> endAt(p, q, u, v, t, side, local, terrain, height, covered, vertical);
+                                 double delta = b.length() - a.length(), run = span.to() - span.from();
+                                 lo = Math.max(0, (a.length() - span.from() + previous * delta) / run);
+                                 hi = Math.min(1, (a.length() - span.from() + f * delta) / run);
+                                 if (seam != spanIndex || !policy.ranges().isEmpty()) {
+                                    seam = spanIndex;
+                                    double begin = policy.ranges().isEmpty() ? Math.max(0, (a.length() - span.from()) / run) : lo;
+                                    double end = policy.ranges().isEmpty() ? Math.min(1, (b.length() - span.from()) / run) : hi;
+                                    wallSeat(out, side, nearby, from, to, a.length(), delta, u, v, span.from(), run,
+                                       begin, end, seat);
+                                 }
+                              } else {
+                                 survey = t -> endAt(a, b, start, finish, t, side, local, terrain, height, covered, vertical);
+                              }
+                              lastContour = contour(out, lo, hi, survey, side, nearby, roof ? null : terrain, Math.max(wall, local.height()), lastContour);
                               previous = f;
                               continue;
                            }
@@ -304,6 +352,24 @@ public final class BoundaryMesh {
 
          return List.copyOf(out);
       }
+   }
+
+   /** Join only the positive gap between the inside of the measured wall and
+    * the actual deck chord. Do not widen the wall into a lane or move a curb. */
+   private static void wallSeat(List<Face> out, int side, NeighborCells nearby, Point3 a, Point3 b, double start, double length,
+                                Point3 u, Point3 v, double offset, double run, double lo, double hi, String material) {
+      double du = side * cross(a, b, u), dv = side * cross(a, b, v);
+      if (Math.max(du, dv) <= 1e-9) return;
+      if (du < 0) lo = Math.max(lo, du / (du - dv));
+      if (dv < 0) hi = Math.min(hi, du / (du - dv));
+      if (hi <= lo + 1e-9) return;
+      Point3 p = a.mix(b, (offset - start + lo * run) / length);
+      Point3 q = a.mix(b, (offset - start + hi * run) / length);
+      Point3 m = u.mix(v, lo), n = u.mix(v, hi);
+      m = new Point3(m.x(), p.y(), m.z());
+      n = new Point3(n.x(), q.y(), n.z());
+      emit(out, p, q, n, material, side, nearby);
+      emit(out, p, n, m, material, side, nearby);
    }
 
    private static BoundaryMesh.End contour(
@@ -724,8 +790,51 @@ public final class BoundaryMesh {
          }
       }
 
-      Point3 a = row.at(left);
-      Point3 b = row.at(right);
+      // The lining projects a constant distance from the actual ribbon edge,
+      // even on a flared or banked approach.
+      Point3 a = left < -width / 2 ? outer(row, width, -1) : row.at(left);
+      Point3 b = right > width / 2 ? outer(row, width, 1) : row.at(right);
+      return exposedEnd(a, b, start, terrain, new NeighborCells(neighbors), left < -width / 2 || right > width / 2);
+   }
+
+   private static Point3 outer(RoadRibbon.Station row, double width, int side) {
+      double overhang = side * RoadCut.WALL_WIDTH;
+      return RoadFixtures.offset(row.at(side * width / 2), row.rightX() * overhang, 0, row.rightZ() * overhang);
+   }
+
+   /** A wall can start or stop independently of the road. Its transverse
+    * footing cuts a whole voxel even when only a corner intersects the wall.
+    * Use the actual lining caps, including those at connected approaches and
+    * in the middle of an open cut. Subtract real travel decks in emit(). */
+   public static void wallEnds(List<Face> out, RoadRibbon path, double width, List<RoadFixtures.Part> parts,
+                               Policy left, Policy right, Terrain terrain, List<RoadEnvelope.Deck> neighbors,
+                               boolean openStart, boolean openEnd) {
+      NeighborCells nearby = null;
+      for (var part : parts) {
+         var run = part.lining();
+         if (run == null || !run.roadWall() || !run.startCap() && !run.endCap()) continue;
+         int side = run.left() < 0 ? -1 : 1;
+         for (int i = 0; i < 2; i++) {
+            boolean start = i == 0;
+            if (!(start ? run.startCap() : run.endCap())) continue;
+            double at = start ? run.from() : run.to();
+            if (at < path.stations().get(0).length() - 1e-6 || at > path.length() + 1e-6) continue;
+            // An open, natural end has already been processed across its whole width.
+            if ((start ? openStart && at <= 1e-6 : openEnd && at >= path.length() - 1e-6)
+                   && left.at(at).mode() == Mode.AUTO && right.at(at).mode() == Mode.AUTO
+                   && left.at(at).reach() > 0 && right.at(at).reach() > 0) continue;
+            Policy policy = (side < 0 ? left : right).at(at);
+            if (policy.mode() != Mode.AUTO || policy.reach() <= 0) continue;
+            var row = path.station(at);
+            var inner = row.at(side * width / 2);
+            var outer = outer(row, width, side);
+            if (nearby == null) nearby = new NeighborCells(neighbors);
+            out.addAll(exposedEnd(side < 0 ? outer : inner, side < 0 ? inner : outer, start, terrain, nearby, true));
+         }
+      }
+   }
+
+   private static List<Face> exposedEnd(Point3 a, Point3 b, boolean start, Terrain terrain, NeighborCells nearby, boolean lined) {
       double dx = b.x() - a.x();
       double dz = b.z() - a.z();
       double length = Math.hypot(dx, dz);
@@ -751,7 +860,6 @@ public final class BoundaryMesh {
          }
 
          ArrayList<BoundaryMesh.Face> out = new ArrayList<>();
-         BoundaryMesh.NeighborCells nearby = new BoundaryMesh.NeighborCells(neighbors);
          double last = -pad;
 
          for (double next : cuts) {
@@ -766,6 +874,9 @@ public final class BoundaryMesh {
                   Point3 mid = a.mix(b, Math.max(0.0, Math.min(1.0, lateral / length)));
                   BoundaryMesh.Ground floor = terrain.find(x, z, mid.y(), 1.51);
                   if (floor != null && !(floor.y() < mid.y() - 1.5) && !(floor.y() > mid.y() + 1.0E-6)) {
+                     // A full intact block needs no replacement. Only dirt may
+                     // still require its original grass, podzol or mycelium top.
+                     if (lined && floor.y() > mid.y() - 0.5 && !floor.material().equals("minecraft:dirt")) continue;
                      BoundaryMesh.Ground verge = null;
 
                      for (int r = 1; r <= 2 && verge == null; r++) {
@@ -778,7 +889,7 @@ public final class BoundaryMesh {
                                     && g.y() >= mid.y() - 0.5
                                     && g.y() <= mid.y() + 0.5
                                     && g.y() - floor.y() <= 1.000001
-                                    && restoreTopsoil("minecraft:dirt", g.material())) {
+                                    && (lined && g.y() > floor.y() || restoreTopsoil("minecraft:dirt", g.material()))) {
                                     verge = g;
                                     break;
                                  }

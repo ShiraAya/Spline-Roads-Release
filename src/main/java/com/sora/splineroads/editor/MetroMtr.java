@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Consumer;
+import com.sora.splineroads.rail.MtrRailGeometry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.BlockPos.MutableBlockPos;
@@ -240,7 +241,7 @@ final class MetroMtr {
       HashSet<Long> ids = new HashSet<>();
 
       for (MetroPlan.Span span : plan.spans()) {
-         Rail rail = MetroRails.rail(span);
+         Rail rail = MetroRails4.rail(span);
          require(rail.isValid() && this.rails.putIfAbsent(rail.getHexId(), rail) == null, "MTR 轨道重复或无效 · " + span.from().toShortString());
          Position a = at(span.from());
          Position b = at(span.to());
@@ -487,7 +488,7 @@ final class MetroMtr {
             while (var35.hasNext()) {
                Rail rail = (Rail)var35.next();
                MetroMtr.Contact contact = contacts.get(node);
-               if ((!undo || !this.rails.containsKey(rail.getHexId())) && (!node.equals(link) || rail != existing) && (contact == null || rail != contact.stub)
+               if ((!undo || !this.rails.containsKey(rail.getHexId())) && (!node.equals(link) || rail != existing) && (contact == null || rail != contact.stub && !com.sora.splineroads.graph.ForceBuild.enabled())
                   )
                 {
                   throw new IllegalArgumentException("节点已有其他 MTR 轨道 · " + xyz(node));
@@ -557,7 +558,7 @@ final class MetroMtr {
          }
       }
 
-      this.clearance(footprint, existing, siding, contacts.values());
+      if (!com.sora.splineroads.graph.ForceBuild.enabled()) this.clearance(footprint, existing, siding, contacts.values());
    }
 
    private void requireUnused(PathData edge) {
@@ -598,7 +599,7 @@ final class MetroMtr {
             if (!this.rails.containsKey(rail.getHexId())) {
                MetroMtr.Contact contact = shared.get(rail);
                RailMath m = rail.railMath;
-               if (m.maxX >= x0 - 1 && m.minX <= x1 + 1 && m.maxZ >= z0 - 1 && m.minZ <= z1 + 1 && m.maxY >= y0 - 3 && m.minY <= y1 + 1) {
+               if (MtrRailGeometry.overlaps(m, x0, x1, y0, y1, z0, z1)) {
                   int n = (int)Math.ceil(2.0 * m.getLength());
 
                   for (int i = 0; i <= n; i++) {

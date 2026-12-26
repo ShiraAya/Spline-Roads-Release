@@ -6,10 +6,17 @@ import java.util.*;
 public final class RailBeds {
     public record Bed(RoadGraph.RailPath path,double width){}
     private record TrackHit(Point3 point,int span,double along){}
-    private static final class DifferentLevels extends IllegalArgumentException{}
+    private static final class SeparateBeds extends IllegalArgumentException{
+        SeparateBeds(String reason){super(reason);}
+    }
+    // Independent beds retain each real centreline. Never fabricate a common
+    // cross-section for tracks that do not admit a single-valued projection.
+    private static IllegalArgumentException incompatible(String reason){
+        return ForceBuild.enabled()?new SeparateBeds(reason):new IllegalArgumentException(reason);
+    }
     public static List<Bed> arrange(List<RoadGraph.RailPath> selected,RailFittings fittings,double requested){
         try{return List.of(joined(selected,fittings,requested));}
-        catch(DifferentLevels split){return selected.stream().map(path->joined(List.of(path),fittings,requested)).toList();}
+        catch(SeparateBeds split){return selected.stream().map(path->joined(List.of(path),fittings,requested)).toList();}
     }
     public static Bed joined(List<RoadGraph.RailPath> selected,RailFittings fittings,double requested){
         if(selected.isEmpty()||selected.size()>8||!Double.isFinite(requested)||requested<0)throw new IllegalArgumentException("无效的铁路路基断面");
@@ -28,17 +35,22 @@ public final class RailBeds {
             var at=base.station(meters);double floor=at.center().y();var offsets=new double[tracks.size()];
             for(int k=0;k<tracks.size();k++){
                 var p=k==0?at.center():crossSection(at,tracks.get(k).points()).point();
-                if(Math.abs(p.y()-at.center().y())>1e-5)throw new DifferentLevels();
+                if(Math.abs(p.y()-at.center().y())>1e-5)throw new SeparateBeds("轨道标高不同");
                 double lateral=(p.x()-at.center().x())*at.rightX()+(p.z()-at.center().z())*at.rightZ();
                 if(anchors.isEmpty())firstOrder[k]=lateral;
                 for(int j=0;j<k;j++)if(Math.abs(lateral-offsets[j])<2.5-1e-7||(firstOrder[k]-firstOrder[j])*(lateral-offsets[j])<=0)
-                    throw new IllegalArgumentException("相邻轨道间距不足或互相穿越");
+                    throw incompatible("相邻轨道间距不足或互相穿越");
                 offsets[k]=lateral;min=Math.min(min,lateral);max=Math.max(max,lateral);floor=Math.min(floor,p.y());
             }
             anchors.add(at);floors.add(floor);
         }
         double minimum=Math.ceil((max-min+margin*2-1e-9)*2)/2;
-        double width=requested==0?minimum:requested;if(width+1e-6<minimum||width>64)throw new IllegalArgumentException("路基宽度需覆盖实轨，最小 "+minimum+" m，最大 64 m");
+        double width=requested==0?minimum:requested;
+        if(width+1e-6<minimum||width>64){
+            String reason="路基宽度需覆盖实轨，最小 "+minimum+" m，最大 64 m";
+            if(tracks.size()>1&&requested<=64)throw incompatible(reason);
+            throw new IllegalArgumentException(reason);
+        }
         var centers=new ArrayList<Point3>();for(int i=0;i<anchors.size();i++){
             var p=anchors.get(i).at((min+max)/2);centers.add(new Point3(p.x(),floors.get(i),p.z()));
         }
@@ -65,10 +77,10 @@ public final class RailBeds {
             if(Math.abs(ea-eb)<1e-8)continue;
             var t=ea/(ea-eb);if(t< -1e-5||t>1.00001)continue;
             var p=a.mix(b,Math.max(0,Math.min(1,t)));if(p.distance(at.center())>64)continue;
-            if(result!=null&&result.point().distance(p)>1e-5)throw new IllegalArgumentException("邻轨多次穿过同一断面，请分段选轨");
+            if(result!=null&&result.point().distance(p)>1e-5)throw incompatible("邻轨多次穿过同一断面，请分段选轨");
             result=new TrackHit(p,i-1,t);
         }
-        if(result==null)throw new IllegalArgumentException("相邻实轨未覆盖整个区间");return result;
+        if(result==null)throw incompatible("相邻实轨未覆盖整个区间");return result;
     }
     private static double swept(List<Point3> points){
         double margin=0;

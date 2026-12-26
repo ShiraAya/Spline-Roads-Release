@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'com.sora.splineroads'
-version = "3.1.0-${minecraft_version}-fabric-beta"
+version = "3.1.1-${minecraft_version}-fabric-beta"
 base { archivesName = 'splineroads' }
 
 loom {
@@ -17,41 +17,46 @@ repositories {
     }
 }
 
-// The optional MTR API ships in a mod produced by a newer Loom.
-// Remap its intermediary signatures for javac only. Nothing from MTR goes into SR.
+// Keep each optional mod isolated. MTR 3 and 4 share a Maven module name,
+// so resolving them together would silently select a single version.
 configurations {
-    mtrApi { transitive = false }
     apiRemapper
+    mtrApi { transitive = false }
+    sodiumApi { transitive = false }
 }
-
-def namedMtr = layout.buildDirectory.file("compile-api/mtr-${mtr_version}-named.jar")
 def gameMappings = providers.provider { loom.mappingsFile }
-def remapMtrApi = tasks.register('remapMtrApi', JavaExec) {
-    classpath = configurations.apiRemapper
-    mainClass = 'net.fabricmc.tinyremapper.Main'
-    maxHeapSize = '1G'
-    inputs.files(configurations.mtrApi)
-    inputs.file(gameMappings)
-    outputs.file(namedMtr)
-    doFirst {
-        def output = namedMtr.get().asFile
-        output.parentFile.mkdirs()
-        args configurations.mtrApi.singleFile.absolutePath, output.absolutePath,
-            gameMappings.get().absolutePath, 'intermediary', 'named', '--threads=2'
+def namedApi = { String key ->
+    def src = configurations.getByName(key)
+    def dst = layout.buildDirectory.file("compile-api/${key}-named.jar")
+    tasks.register("remap${key.capitalize()}", JavaExec) {
+        classpath = configurations.apiRemapper
+        mainClass = 'net.fabricmc.tinyremapper.Main'
+        maxHeapSize = '1G'
+        inputs.files(src)
+        inputs.file(gameMappings)
+        outputs.file(dst)
+        doFirst {
+            def output = dst.get().asFile
+            output.parentFile.mkdirs()
+            args src.singleFile.absolutePath, output.absolutePath,
+                gameMappings.get().absolutePath, 'intermediary', 'named', '--threads=2'
+        }
     }
 }
-
+def apiJars = [namedApi('mtrApi'), namedApi('sodiumApi')]
 dependencies {
     apiRemapper 'net.fabricmc:tiny-remapper:0.10.3'
-    compileOnly files(remapMtrApi)
+    compileOnly files(apiJars)
+    if (project.hasProperty('mtrCompileJar')) mtrApi files(project.property('mtrCompileJar'))
+    else mtrApi "maven.modrinth:minecraft-transit-railway:${mtr_version}"
+    if (project.hasProperty('sodiumCompileJar')) sodiumApi files(project.property('sodiumCompileJar'))
+    else sodiumApi "maven.modrinth:sodium:P6SEPTir"
     minecraft "com.mojang:minecraft:${minecraft_version}"
     mappings loom.officialMojangMappings()
     modImplementation "net.fabricmc:fabric-loader:${loader_version}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_version}"
     if (project.hasProperty('dhApiJar')) compileOnly files(project.property('dhApiJar'))
     else compileOnly 'maven.modrinth:distanthorizonsapi:TuyyGndu'
-    if (project.hasProperty('mtrCompileJar')) mtrApi files(project.property('mtrCompileJar'))
-    else mtrApi "maven.modrinth:minecraft-transit-railway:${mtr_version}"
 }
 
 java {
@@ -68,5 +73,5 @@ tasks.withType(JavaCompile).configureEach {
 tasks.named('jar', Jar) {
     from('THIRD_PARTY_NOTICES.md') { into 'META-INF' }
     from('THIRD_PARTY_LICENSES') { into 'META-INF/licenses' }
-    manifest { attributes 'Implementation-Version': project.version }
+    manifest { attributes 'Implementation-Version': '3.1.1' }
 }

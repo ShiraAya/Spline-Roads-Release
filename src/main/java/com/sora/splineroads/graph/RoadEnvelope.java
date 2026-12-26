@@ -33,7 +33,7 @@ public final class RoadEnvelope {
         public Conflict(Violation issue,String context){this(issue.at(),context+issue.message());}
         public Conflict(Point3 position,String message){super(message);at=position;}
     }
-    public enum Contact { ORDINARY, SIDEWALK, SIGNAL_POST }
+    public enum Contact { ORDINARY, SIDEWALK, SIGNAL_POST, RETAINING_WALL }
     public record Deck(Point3 a, Point3 b, Point3 c, double clearance, int strip,double thickness,boolean plantingSeat,boolean pier,Contact contact) {
         public Deck(Point3 a,Point3 b,Point3 c,double clearance,int strip,double thickness,boolean plantingSeat,boolean pier){
             this(a,b,c,clearance,strip,thickness,plantingSeat,pier,Contact.ORDINARY);

@@ -1,5 +1,6 @@
 package com.sora.splineroads.editor;
 
+import com.sora.splineroads.graph.ForceBuild;
 import com.sora.splineroads.editor.CollisionColumnRaster.Clip;
 import com.sora.splineroads.editor.EditHistory.Change;
 import com.sora.splineroads.editor.SpatialRoads.Geometry;
@@ -55,7 +56,7 @@ public final class HubPlacement {
             }
 
             for (BlockPos p : lot.coverage()) {
-               if (street.contains(cell(p)) || obstacles.contains(cell(p))) {
+               if (!ForceBuild.enabled() && (street.contains(cell(p)) || obstacles.contains(cell(p)))) {
                   throw new IllegalArgumentException("站场与道路交叠，请调整里程、侧别或独立退距");
                }
             }
@@ -63,7 +64,7 @@ public final class HubPlacement {
             for (int u = 0; u < lot.width(); u++) {
                for (int offset = -3; offset <= 3; offset++) {
                   Cell px = cell(lot.pos(u, 0, -8 + offset));
-                  if (street.contains(px) || obstacles.contains(px)) {
+                  if (!ForceBuild.enabled() && (street.contains(px) || obstacles.contains(px))) {
                      throw new IllegalArgumentException("站前接送路与既有道路重叠，请调整位置");
                   }
                }
@@ -186,7 +187,7 @@ public final class HubPlacement {
                   double high = Math.max(deck.a().y(), Math.max(deck.b().y(), deck.c().y()));
                   if (!(low > y + 1) && !(high < y - 1)) {
                      Footprint.forEachCell(new Triangle(deck.a(), deck.b(), deck.c()), 16384, px -> {
-                        if (occupied.contains(px)) {
+                        if (!ForceBuild.enabled() && occupied.contains(px)) {
                            throw new IllegalArgumentException("站场与既有道路重叠，请调整位置");
                         }
                      });

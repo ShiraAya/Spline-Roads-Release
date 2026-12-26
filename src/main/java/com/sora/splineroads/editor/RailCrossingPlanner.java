@@ -38,7 +38,10 @@ final class RailCrossingPlanner {
             for(var rail:beds){
                 if(!affected.contains(road.edge().id())&&!affected.contains(rail.edge().id()))continue;
                 for(var pair:RailCrossings.find(road,rail)){
-                    windows.get(road.edge().id()).add(mark(level,road,pair.road(),windows.get(road.edge().id())));windows.get(rail.edge().id()).add(pair.rail());
+                    var prior=windows.get(road.edge().id());
+                    if(!prior.isEmpty()&&ForceBuild.enabled()&&!RailCrossings.compatible(road.ribbon(),prior,pair.road()))continue;
+                    prior.add(mark(level,road,pair.road(),prior));
+                    windows.get(rail.edge().id()).add(pair.rail());
                 }
             }
         }

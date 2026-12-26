@@ -32,6 +32,7 @@ public final class LaneExitCrossing {
         check(route,near,incident,false,null);
     }
     public static void check(List<RoadGraph.Segment> route,Collection<RoadGraph.Segment> near,Function<UUID,List<RoadGraph.Segment>> incident,boolean arrival,LaneJunctions.Choice choice){
+        if (ForceBuild.enabled()) return;
         if(route.isEmpty()||near.isEmpty()||!route.get(0).edge().rail().sources().isEmpty())return;
         var first=arrival?route.get(route.size()-1):route.get(0);var anchor=arrival?first.end():first.start();
         if(!first.edge().laneConnector()&&anchor.socket()==null)return;

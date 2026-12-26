@@ -25,14 +25,16 @@ record MetroPage(UUID id,MetroPlan plan,List<Delta> volume,Set<BlockPos> footpri
         for(var d:volume)footprint.add(d.pos());
         return new MetroPage(id,plan,List.copyOf(volume),Collections.unmodifiableSet(footprint),List.copyOf(beds));
     }
-    static Ready read(Path file,boolean undo){
-        try{return decode(NbtIo.readCompressed(file,net.minecraft.nbt.NbtAccounter.unlimitedHeap())).prepare(null,undo);}
+    static Ready read(Path file,boolean undo){return read(file,undo,false);}
+    static Ready read(Path file,boolean undo,boolean forced){
+        try{return decode(NbtIo.readCompressed(file,net.minecraft.nbt.NbtAccounter.unlimitedHeap())).prepare(null,undo,forced);}
         catch(IOException ex){throw new UncheckedIOException("无法读取地铁历史",ex);}
     }
     // Only for a new, still unpublished project. Persist the actual block
     // entity tags on its generated plates so a future undo can stay strict
     // and redo replays the same data, even after the server has restarted.
-    Ready recordPlates(Path path,Map<BlockPos,State> installed){
+    Ready recordPlates(Path path,Map<BlockPos,State> installed){return recordPlates(path,installed,false);}
+    Ready recordPlates(Path path,Map<BlockPos,State> installed,boolean forced){
         var entries=new ArrayList<Delta>(volume.size());
         for(var d:volume){
             State state=installed.get(d.pos());
@@ -41,17 +43,20 @@ record MetroPage(UUID id,MetroPlan plan,List<Delta> volume,Set<BlockPos> footpri
         var revised=new MetroPage(id,plan,List.copyOf(entries),footprint,beds);
         var temp=path.resolveSibling(id+".plates.tmp");
         try{
-            var result=revised.prepare(temp,false);
+            var result=revised.prepare(temp,false,forced);
             Files.move(temp,path,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
             return result;
         }catch(IOException ex){throw new UncheckedIOException("无法记录地铁碰撞板状态",ex);}
         finally{try{Files.deleteIfExists(temp);}catch(IOException ignored){}}
     }
-    Ready prepare(Path first,boolean undo){
+    Ready prepare(Path first,boolean undo){return prepare(first,undo,false);}
+    Ready prepare(Path first,boolean undo,boolean forced){
         try{
             var ticket=UUID.randomUUID();
             var t=new CompoundTag();t.putUUID("Id",ticket);t.putUUID("MetroId",id);
             t.put("Metro",plan.save());t.putBoolean("Undo",undo);t.putBoolean("Zone",true);
+            // Only a native transaction may restore its already approved placement policy.
+            if(forced&&!plan.markers())t.putBoolean("MetroForced",true);
             if(!beds.isEmpty()){
                 var rows=new ListTag();
                 for(var road:beds)rows.add(GraphStorage.writeSegment(road));
