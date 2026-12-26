@@ -262,7 +262,7 @@ public final class InterchangeLandings {
                         if(polygon.stream().allMatch(v->ramp.yAt(v)<floor.yAt(v)-floor.thickness()))continue;
                         for(var v:polygon){
                             double gap=ramp.yAt(v)-ramp.thickness()-floor.yAt(v);minimum=Math.min(minimum,gap);
-                            if(gap<CLEARANCE-1e-6)throw new RoadEnvelope.Conflict(new RoadEnvelope.Violation(v,gap,CLEARANCE),"自动立交慢行通道 ");
+                            if(gap<CLEARANCE-1e-6&&!ForceBuild.enabled())throw new RoadEnvelope.Conflict(new RoadEnvelope.Violation(v,gap,CLEARANCE),"自动立交慢行通道 ");
                         }
                     }
                 }

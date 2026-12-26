@@ -1,5 +1,6 @@
 package com.sora.splineroads.editor;
 
+import com.sora.splineroads.graph.ForceBuild;
 import static com.sora.splineroads.editor.MetroPlan.*;
 import static net.minecraft.world.level.block.Blocks.*;
 import java.util.*;
@@ -59,10 +60,15 @@ final class MetroTransfer {
         // both the street entrances and the platform/rail volumes.
         int preferred=parallel||plan.forward()==right?-1:1;
         BlockPos blocked=null;
-        for(int sign:side==0?new int[]{preferred,-preferred}:new int[]{side}){
+        // Prefer a free existing port. When overlap is requested reuse the
+        // original opening only if all normal alternatives failed.
+        int[] choices=side==0?new int[]{preferred,-preferred}:new int[]{side};
+        int attempts=choices.length+(ForceBuild.enabled()?1:0);
+        for(int i=0;i<attempts;i++){
+            int sign=choices[i%choices.length];
             var out=sign>0?right:right.getOpposite();
             var a=port(old,axis,out);
-            if(used(plan,site,a,out)||!MetroAccess.paidPort(site,sign)){
+            if(i<choices.length&&(used(plan,site,a,out)||!MetroAccess.paidPort(site,sign))){
                 blocked=a;continue;
             }
             var other=parallel?(side==0?out:out.getOpposite()):turn;
@@ -196,7 +202,7 @@ final class MetroTransfer {
             else if(h==2)block=rib?SEA_LANTERN:CYAN_TERRACOTTA;
             else block=rib?WHITE_CONCRETE:wall;
             var pos=p.above(h);
-            if(out.blocks().containsKey(pos))throw new MetroSurvey.Conflict(pos,"换乘连廊与新增站体重叠，请调整站台高差或朝向");
+            if(out.blocks().containsKey(pos)&&!ForceBuild.enabled())throw new MetroSurvey.Conflict(pos,"换乘连廊与新增站体重叠，请调整站台高差或朝向");
             out.blocks().put(pos,h==0&&tile.open()&&tile.stair()!=null
                     ?SMOOTH_QUARTZ_STAIRS.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING,tile.stair())
                     :block.defaultBlockState());

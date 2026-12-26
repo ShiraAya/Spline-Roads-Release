@@ -1,5 +1,6 @@
 package com.sora.splineroads.rail;
 
+import com.sora.splineroads.editor.MetroBridge;
 import com.sora.splineroads.graph.RoadGraph;
 import java.util.*;
 import java.util.concurrent.*;
@@ -8,7 +9,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraftforge.fml.ModList;
 
-/** Snapshot requests contain only values. Live MTR rails remain on the simulator thread. */
+/** Snapshot requests contain only values. MTR 3 uses the server thread and MTR 4 the simulator thread. */
 public final class RailSelection {
     static final Map<UUID,Request> pending=new ConcurrentHashMap<>();
     public record Pair(BlockPos from,BlockPos to,int createAxis){
@@ -23,11 +24,14 @@ public final class RailSelection {
         return bed.points().get(start?0:bed.points().size()-1);
     }
     record Request(String dimension,List<Pair> pairs,CompletableFuture<List<RoadGraph.RailPath>> result) {}
-    public static boolean mtrAvailable(){return ModList.get().isLoaded("mtr");}
+    public static boolean mtrAvailable(){return MetroBridge.available();}
     public static boolean createAvailable(){return ModList.get().isLoaded("create") && CreateTracks.available();}
     public static boolean available(){return mtrAvailable() || createAvailable();}
     public static boolean createNode(Block block){return createAvailable()&&CreateTracks.node(block);}
-    public static boolean node(Block block){return mtrAvailable() && MtrTracks.node(block) || createAvailable() && CreateTracks.node(block);}
+    public static boolean node(Block block){
+        return mtrAvailable()&&(MetroBridge.mtr3()?Mtr3Tracks.node(block):MtrTracks.node(block))
+                ||createAvailable()&&CreateTracks.node(block);
+    }
     public static boolean preserve(Block block){
         if(node(block))return true;
         if(!createAvailable())return false;
@@ -38,8 +42,12 @@ public final class RailSelection {
         return readAll(owner,level,List.of(new Pair(from,to))).thenApply(result->result.get(0));
     }
     public static CompletableFuture<List<RoadGraph.RailPath>> readAll(UUID owner,ServerLevel level,List<Pair> pairs){
-        if(!available())throw new IllegalArgumentException("铁路选轨需要 MTR 或机械动力");
+        if(!available())throw new IllegalArgumentException("铁路选轨需要 MTR 3.x / 4.x 或机械动力");
         if(pairs.isEmpty()||pairs.size()>8)throw new IllegalArgumentException("请选择 1–8 股铁轨");
+        if(MetroBridge.mtr3()&&!level.getServer().isSameThread()){
+            var copy=List.copyOf(pairs);
+            return CompletableFuture.supplyAsync(()->readAll(owner,level,copy),level.getServer()).thenCompose(future->future);
+        }
         Boolean create=null;
         for(var pair:pairs){
             var from=pair.from();var to=pair.to();
@@ -56,6 +64,11 @@ public final class RailSelection {
         if(Boolean.TRUE.equals(create)){
             cancel(owner);
             return CompletableFuture.completedFuture(CreateTracks.read(level,pairs));
+        }
+        if(MetroBridge.mtr3()){
+            cancel(owner);
+            try{return CompletableFuture.completedFuture(Mtr3Tracks.read(level,pairs));}
+            catch(RuntimeException|LinkageError ex){return CompletableFuture.failedFuture(ex);}
         }
         var d=level.dimension().location();var done=new CompletableFuture<List<RoadGraph.RailPath>>();
         var request=new Request(d.getNamespace()+"/"+d.getPath(),List.copyOf(pairs),done);

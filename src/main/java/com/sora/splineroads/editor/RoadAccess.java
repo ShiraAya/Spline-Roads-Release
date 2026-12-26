@@ -101,7 +101,8 @@ public final class RoadAccess {
     // Includes unmarked surfaces, which deliberately do not appear as navigation destinations.
     public static Parking surfaceAt(Level level,double x,double y,double z){
         var client=clients.get(level);
-        if(client!=null)for(var pad:client.surfaces){
+        if(client!=null)for(int i=client.surfaces.size()-1;i>=0;i--){
+            var pad=client.surfaces.get(i);
             var b=pad.area;
             if(y>=pad.surfaceY-1e-5&&y<=pad.surfaceY+.25&&x>=b.x()&&x<b.x()+b.width()
                     &&z>=b.z()&&z<b.z()+b.depth())return pad;
@@ -185,7 +186,7 @@ public final class RoadAccess {
     }
     static RoadGraph.Node endpoint(GraphStorage store,Point3 point,CrossSection profile){
         if(profile.roadClass()==CrossSection.RoadClass.ORDINARY)
-            for(var site:store.parking.sites())if(site.paving()&&rim(site.bounds(),site.y()+1,point,profile.width()/2,1e-6)!=null)
+            for(var site:store.parking.visibleSites())if(site.surface()&&rim(site.bounds(),site.y()+1,point,profile.width()/2,1e-6)!=null)
                 return new RoadGraph.Node(UUID.randomUUID(),point,Map.of(),null,TrafficSignals.NONE,true);
         return new RoadGraph.Node(UUID.randomUUID(),point);
     }
@@ -220,11 +221,9 @@ public final class RoadAccess {
     private void rebuild(GraphStorage store){
         graph=store.graph.revision();parking=store.parking.revision;serial++;
         pages.clear();nextPage.clear();page=new ListTag();
-        var sites=store.parking.sites();var pads=sites.stream().filter(ParkingJobs.Site::paving).toList();
+        var sites=store.parking.visibleSites();var pads=sites.stream().filter(ParkingJobs.Site::surface).toList();
         for(var pad:pads){
-            long count=0;
-            for(var zone:sites)if(!zone.paving()&&zone.y()==pad.y()&&pad.bounds().contains(zone.bounds()))count+=zone.spaces();
-            var t=pad.save();t.putLong("Spaces",count);add(t,"Pad");
+            var t=pad.save();t.putLong("Spaces",pad.capacity(sites));add(t,"Pad");
         }
         for(var edge:store.graph.edges()){
             if(!edge.rail().sources().isEmpty())continue;

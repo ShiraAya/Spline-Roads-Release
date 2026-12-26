@@ -1,5 +1,7 @@
 package com.sora.splineroads.editor;
 
+import com.sora.splineroads.graph.ForceBuild;
+
 import com.sora.splineroads.graph.Footprint;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -304,7 +306,7 @@ public final class ZoneEstate {
       BlockPos gate = lot.estate().gate();
       int fx = lot.facing().getStepX();
       int fz = lot.facing().getStepZ();
-      if (moved != null) {
+      if (moved != null && !ForceBuild.enabled()) {
          for (BlockPos p : moved.footprint()) {
             int dx = p.getX() - gate.getX();
             int dz = p.getZ() - gate.getZ();

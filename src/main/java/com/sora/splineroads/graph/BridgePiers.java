@@ -43,9 +43,14 @@ public final class BridgePiers {
 
     /** Square columns use the same local axes as their bridge and bearing footprint. */
     public static RoadFixtures.Part post(Point3 base,double width,double height,double rightX,double rightZ){
+        return post(base,width,height,rightX,rightZ,SHAFT);
+    }
+    private static final int SHAFT=0xffe3e5e1, FOOT=0xff8999a1, BEAM=0xffc5cfd1;
+    private static final int[] CAPITAL={0xffa6b1b5,0xffdde0dc,0xff87969c};
+    private static RoadFixtures.Part post(Point3 base,double width,double height,double rightX,double rightZ,int tint){
         var right=new Point3(rightX,0,rightZ);var halfRun=new Point3(rightZ,0,-rightX).mul(width/2);
-        return new RoadFixtures.Part(base.sub(halfRun),base.add(halfRun),width,height,0xffa5abac,true,true,
-                right,right,RoadFixtures.Surface.CONCRETE);
+        return new RoadFixtures.Part(base.sub(halfRun),base.add(halfRun),width,height,tint,true,true,
+                right,right,RoadFixtures.Surface.PIER);
     }
     /** Fit a bearing plate on the independent single shaft below a diamond ramp.
      * The four corners are surveyed on the saved ramp, never on an adjacent storey.
@@ -187,11 +192,11 @@ public final class BridgePiers {
                 double low=shared.beamTop,beamBase=low-.8,step=soffit.y()-low;
                 boolean level=step<=1e-5;
                 double centerTop=level?beamBase:Math.max(low,soffit.y()-.8);
-                post(pieces,floor,1.9,centerTop-floor);
-                post(pieces,floor,2.15,.36);
+                post(pieces,floor,1.9,centerTop-floor,SHAFT);
+                post(pieces,floor,2.15,.36,FOOT);
                 for(var base:List.of(point(shared.left,shared.leftFloor),point(shared.right,shared.rightFloor))){
                     pieces.add(BridgePiers.post(base,1.9,beamBase-base.y(),rightX,rightZ));
-                    pieces.add(BridgePiers.post(base,2.15,.36,rightX,rightZ));
+                    pieces.add(BridgePiers.post(base,2.15,.36,rightX,rightZ,FOOT));
                 }
                 if(level){
                     pieces.add(cap(shared.left-1.075,shared.right+1.075,beamBase,.8));
@@ -205,27 +210,27 @@ public final class BridgePiers {
             if(rightFloor!=null){
                 for(var base:foundations()){
                     pieces.add(BridgePiers.post(base,1.9,top-base.y(),rightX,rightZ));
-                    pieces.add(BridgePiers.post(base,2.15,.36,rightX,rightZ));
+                    pieces.add(BridgePiers.post(base,2.15,.36,rightX,rightZ,FOOT));
                 }
-                pieces.add(new RoadFixtures.Part(point(-reach-.75,top),point(reach+.75,top),2.1,.8,0xffa5abac,true,true).withSurface(RoadFixtures.Surface.CONCRETE));
+                pieces.add(cap(-reach-.75,reach+.75,top,.8));
                 return List.copyOf(pieces);
             }
-            post(pieces, floor, 1.5, top - floor);
+            post(pieces, floor, 1.5, top - floor, SHAFT);
             if (!single) {
-                post(pieces, floor, 1.9, Math.min(.35, top - floor));
+                post(pieces, floor, 1.9, Math.min(.35, top - floor), FOOT);
                 if (top - floor > 2) {
-                    for (int i=0; i<3; i++) post(pieces, top-.6+i*.2, 1.75+i*.25, .2);
+                    for (int i=0; i<3; i++) post(pieces, top-.6+i*.2, 1.75+i*.25, .2, CAPITAL[i]);
                 }
-                pieces.add(new RoadFixtures.Part(point(capOffset-reach,top),point(capOffset+reach,top),2.1,.8,0xffa5abac,true,true).withSurface(RoadFixtures.Surface.CONCRETE));
+                pieces.add(cap(capOffset-reach,capOffset+reach,top,.8));
             }
             return List.copyOf(pieces);
         }
         private RoadFixtures.Part cap(double left,double right,double base,double height){
-            return new RoadFixtures.Part(point(left,base),point(right,base),2.1,height,0xffa5abac,true,true).withSurface(RoadFixtures.Surface.CONCRETE);
+            return new RoadFixtures.Part(point(left,base),point(right,base),2.1,height,BEAM,true,true,null,null,RoadFixtures.Surface.PIER);
         }
-        private void post(List<RoadFixtures.Part> pieces, double y, double width, double height) {
+        private void post(List<RoadFixtures.Part> pieces, double y, double width, double height, int tint) {
             var p=point(0,y);
-            pieces.add(BridgePiers.post(p,width,height,rightX,rightZ));
+            pieces.add(BridgePiers.post(p,width,height,rightX,rightZ,tint));
         }
     }
     public record Span(double from,double to,boolean left,boolean right){

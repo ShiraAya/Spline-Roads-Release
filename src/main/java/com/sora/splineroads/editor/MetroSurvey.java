@@ -3,6 +3,7 @@ package com.sora.splineroads.editor;
 import com.sora.splineroads.HandPaving;
 import com.sora.splineroads.ParkingFloor;
 import com.sora.splineroads.RoadCollisionBlocks;
+import com.sora.splineroads.graph.ForceBuild;
 import com.sora.splineroads.graph.Point3;
 import com.sora.splineroads.rail.RailSelection;
 import java.util.ArrayList;
@@ -190,7 +191,7 @@ final class MetroSurvey {
 
       for (BlockPos door : this.ports.keySet()) {
          BlockState prior = blocks.remove(door);
-         if (prior != null && !prior.isAir()) {
+         if (!ForceBuild.enabled() && prior != null && !prior.isAir()) {
             throw new MetroSurvey.Conflict(door, "换乘口与新站体重叠，请调整高差或方向");
          }
 
@@ -353,6 +354,7 @@ final class MetroSurvey {
    }
 
    static void clear(ServerLevel w, SpatialRoads spatial, BlockPos p, List<ParkingJobs.Site> parking, StreetDecorStore decor, MetroSeats seats) {
+      if (ForceBuild.enabled()) return;
       for (ParkingJobs.Site site : parking) {
          ParkingLayout.Bounds b = site.bounds();
          if (p.getY() >= site.y()
@@ -449,12 +451,13 @@ final class MetroSurvey {
 
    private boolean scan(ServerPlayer player) {
       long until = System.nanoTime() + 4000000L;
+      boolean forced = ForceBuild.enabled();
 
       while (this.cursor.hasNext()) {
          Entry<BlockPos, BlockState> cell = this.cursor.next();
          BlockPos p = cell.getKey();
          permission(player, p);
-         if (this.roadBlocks.containsKey(p)) {
+         if (!forced && this.roadBlocks.containsKey(p)) {
             throw new MetroSurvey.Conflict(p, "已有道路挖填记录");
          }
 
@@ -464,16 +467,20 @@ final class MetroSurvey {
 
          clear(this.world, this.store.spatial, p, this.parking, this.decor, this.seats);
          TerrainEdits.State old = TerrainEdits.State.raw(this.world, p);
-         if (this.ports.containsKey(p)) {
+         // Existing native nodes belong to another graph. Overlap may pass
+         // through that space without erasing a node or its block entity.
+         if (forced && !old.block().isAir() && RailSelection.preserve(old.block().getBlock())) {
+            this.volume.add(new TerrainEdits.Delta(p, old, old));
+         } else if (this.ports.containsKey(p)) {
             BlockState expected = this.ports.get(p);
-            if (!reservedDoor(expected) || !old.block().equals(expected) || old.data() != null) {
+            if (!reservedDoor(expected) || !forced && (!old.block().equals(expected) || old.data() != null)) {
                throw new MetroSurvey.Conflict(p, "原站预留通道已使用或门体已改动，请选择另一侧或其他站台组");
             }
 
             this.volume.add(new TerrainEdits.Delta(p, old, TerrainEdits.AIR));
-            this.cuts++;
+            if (!old.block().isAir()) this.cuts++;
          } else {
-            if (this.plan.request().mode() == MetroPlan.Mode.EXTEND) {
+            if (!forced && this.plan.request().mode() == MetroPlan.Mode.EXTEND) {
                for (MetroPlan.Site site : this.plan.request().sites()) {
                   if (room(site, p)) {
                      throw new MetroSurvey.Conflict(p, "与既有 " + site.stop().one() + " / " + site.stop().two() + " 站台组重叠，请调整高差或位置");
@@ -484,7 +491,7 @@ final class MetroSurvey {
             if (this.pendingBed(p, old.block())) {
                this.volume.add(new TerrainEdits.Delta(p, old, TerrainEdits.AIR));
             } else {
-               if (!old.block().isAir()) {
+               if (!forced && !old.block().isAir()) {
                   try {
                      this.inspect(p, old.block());
                   } catch (MetroSurvey.Conflict var9) {
@@ -493,7 +500,7 @@ final class MetroSurvey {
                   }
                }
 
-               TerrainEdits.State next = new TerrainEdits.State(cell.getValue(), this.work.signs().get(p));
+               TerrainEdits.State next = new TerrainEdits.State(cell.getValue(), cell.getValue().hasBlockEntity() ? this.work.signs().get(p) : null);
                this.volume.add(new TerrainEdits.Delta(p, old, next));
                if (!old.equals(next)) {
                   if (!old.block().isAir()) {

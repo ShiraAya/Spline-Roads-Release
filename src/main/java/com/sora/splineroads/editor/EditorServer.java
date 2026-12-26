@@ -1,5 +1,6 @@
 package com.sora.splineroads.editor;
 
+import com.sora.splineroads.graph.ForceBuild;
 import com.mojang.logging.LogUtils;
 import com.sora.splineroads.RoadCollisionBlocks;
 import com.sora.splineroads.graph.AdvanceSigns;
@@ -141,6 +142,14 @@ public final class EditorServer {
                throw new IllegalArgumentException("需要创造模式建造权限");
             }
 
+            if ("setForceBuild".equals(t.getString("Action"))) {
+               if (BuildPolicy.change(player, t)) {
+                  plans.clear();
+                  batches.clear();
+                  EditorNetwork.clearPreviews();
+               }
+               return;
+            }
             t.remove("RampDraft");
             t.remove("SurveyChunks");
             t.remove("SurveySavedTurn");
@@ -352,6 +361,9 @@ public final class EditorServer {
                         throw new IllegalArgumentException("所选道路已使用此设置");
                      }
 
+                     if ("gantry".equals(t.getString("Op")) && proposed.before().equals(proposed.after())) {
+                        throw new IllegalArgumentException("标牌未发生变化");
+                     }
                      boolean fixtures = FixtureEdits.onlyFixtures(proposed);
                      boolean classicRules = t.getString("Op").equals("turn")
                         && proposed.after().stream().anyMatch(sx -> sx.edge().form() != null && sx.edge().form().kind() == RoadForm.Kind.CLASSIC_TURN);
@@ -837,38 +849,40 @@ public final class EditorServer {
                   boolean undo = t.getString("Action").equals("undo");
                   if (!store.jobs.historyBusy(player, store, undo, response) && (!undo || !store.jobs.undoUnfinished(player, store, response))) {
                      EditHistory.Change change = store.history.pending(player.getUUID(), undo);
-                     if (store.metro.history(player, store, change.id(), undo, t.getLong("Request"))) {
-                        return;
-                     }
+                     try (var policy = ForceBuild.scope(change.forced())) {
+                        if (store.metro.history(player, store, change.id(), undo, t.getLong("Request"))) {
+                           return;
+                        }
 
-                     if (store.zones.history(player, change.id(), undo, t.getLong("Request"))) {
-                        return;
-                     }
+                        if (store.zones.history(player, change.id(), undo, t.getLong("Request"))) {
+                           return;
+                        }
 
-                     if (store.parking.history(player, change.id(), undo, t.getLong("Request"))) {
-                        return;
-                     }
+                        if (store.parking.history(player, change.id(), undo, t.getLong("Request"))) {
+                           return;
+                        }
 
-                     if (change.decoration() != null) {
-                        SurfaceDecorations.replay(player, store, change, undo);
-                        response.putString("Text", (undo ? "已撤销" : "已重做") + (change.decoration().custom() ? "自定义设施" : "贴面装饰"));
-                     } else if (AreaPlanting.isBlockEdit(change)) {
-                        if (VegetationRemoval.replay(player, change, undo, t.getLong("Request"))) return;
-                        String label = ParkingArea.checkHistory(level, change, undo);
-                        AreaPlanting.apply(player, store, change, label);
-                        store.history.applied(player.getUUID(), undo);
-                        store.parking.legacyApplied(change.id(), undo);
-                        checkpoint(player, change);
-                        response.putString("Text", (undo ? "已撤销" : "已重做") + label);
-                     } else if (change.before().isEmpty() && change.after().isEmpty()) {
-                        store.jobs.replay(player, store, change.id(), undo, response);
-                     } else {
-                        try {
-                           applyRoadHistory(player, store, change, undo);
-                           response.putString("Text", undo ? "已撤销" : "已重做");
-                        } catch (BuildWorkload.NeedsChunks var19) {
-                           store.jobs.awaitHistoryChunks(player, change, undo, t.getLong("Request"), var19.chunk);
-                           response.putString("Text", undo ? "正在载入撤销所需区块" : "正在载入重做所需区块");
+                        if (change.decoration() != null) {
+                           SurfaceDecorations.replay(player, store, change, undo);
+                           response.putString("Text", (undo ? "已撤销" : "已重做") + (change.decoration().custom() ? "自定义设施" : "贴面装饰"));
+                        } else if (AreaPlanting.isBlockEdit(change)) {
+                           if (VegetationRemoval.replay(player, change, undo, t.getLong("Request"))) return;
+                           String label = ParkingArea.checkHistory(level, change, undo);
+                           AreaPlanting.apply(player, store, change, label);
+                           store.history.applied(player.getUUID(), undo);
+                           store.parking.legacyApplied(change.id(), undo);
+                           checkpoint(player, change);
+                           response.putString("Text", (undo ? "已撤销" : "已重做") + label);
+                        } else if (change.before().isEmpty() && change.after().isEmpty()) {
+                           store.jobs.replay(player, store, change.id(), undo, response);
+                        } else {
+                           try {
+                              applyRoadHistory(player, store, change, undo);
+                              response.putString("Text", undo ? "已撤销" : "已重做");
+                           } catch (BuildWorkload.NeedsChunks var19) {
+                              store.jobs.awaitHistoryChunks(player, change, undo, t.getLong("Request"), var19.chunk);
+                              response.putString("Text", undo ? "正在载入撤销所需区块" : "正在载入重做所需区块");
+                           }
                         }
                      }
                   }
@@ -2289,8 +2303,10 @@ public final class EditorServer {
                                        );
                                     }
 
-                                    gantries = List.copyOf(items);
-                                    break;
+                                    // Placing or editing a sign must leave the complete host edge intact.
+                                    // Preserve lights, crossings and cycle spans for FixtureEdits validation.
+                                    after.add(new RoadGraph.Segment(a, b, e.withGantries(List.copyOf(items))));
+                                    continue;
                                  case "boundary":
                                     boolean isLeft = t.getBoolean("Left");
                                     terrainWork = t.getBoolean("TerrainWork");
@@ -2692,7 +2708,7 @@ public final class EditorServer {
                         throw new IllegalArgumentException("请选择一条连续的桥梁轴线");
                      }
 
-                     after = new ArrayList<>(BridgeDesign.prepare(ordered));
+                     after = new ArrayList<>(BridgeDesign.prepareEdit(ordered, store.graph));
 
                      for (RoadGraph.Segment road : after) {
                         for (RoadGraph.Node node : List.of(road.start(), road.end())) {
@@ -3084,6 +3100,12 @@ public final class EditorServer {
    }
 
    static void applyRoadHistory(ServerPlayer player, GraphStorage store, EditHistory.Change change, boolean undo) {
+      try (var policy = ForceBuild.scope(change.forced())) {
+         replayRoad(player, store, change, undo);
+      }
+   }
+
+   private static void replayRoad(ServerPlayer player, GraphStorage store, EditHistory.Change change, boolean undo) {
       boolean markings = LaneMarkingEdit.onlyMarkings(change);
       boolean textOnly = SignTextEdits.onlyText(change);
       boolean fixtures = FixtureEdits.onlyFixtures(change);
@@ -3100,12 +3122,16 @@ public final class EditorServer {
                )
          );
       if (fixtures && !textOnly) {
-         FixtureEdits.validate(player, store, change, geometry);
+         FixtureEdits.validateHistory(player, store, change, geometry);
       }
 
       if (!markings && !textOnly && !fixtures && !attributes) {
-         EditHistory.Change evaluated = TerrainEdits.prepare(player, store, change, geometry);
-         if (!evaluated.next().equals(change.next()) || !evaluated.shared().equals(change.shared())) {
+         var replay = new TerrainEdits.Preparation(player, store, change, geometry, pos -> TerrainEdits.State.at(player.serverLevel(), pos));
+         do {
+            while (!replay.advance()) {}
+         } while (replay.retryHistoricalFootings());
+         EditHistory.Change evaluated = replay.result();
+         if (!evaluated.previous().equals(change.previous()) || !evaluated.next().equals(change.next()) || !evaluated.shared().equals(change.shared())) {
             throw new IllegalStateException("历史操作的地形条件已改变，请查看当前位置");
          }
       }
@@ -3281,6 +3307,7 @@ public final class EditorServer {
    private static void readRail(ServerPlayer p, EditorServer.RailDraft selection, CompoundTag response, Consumer<List<RailBeds.Bed>> use) {
       ServerLevel level = p.serverLevel();
       UUID id = p.getUUID();
+      long policyRevision = BuildPolicy.revision();
       RailSelection.readAll(id, level, selection.pairs()).whenComplete((paths, error) -> level.getServer().execute(() -> {
          if (rails.get(id) == selection && !p.isRemoved() && p.serverLevel() == level) {
             try {
@@ -3292,6 +3319,11 @@ public final class EditorServer {
                   throw new IllegalArgumentException(Objects.toString(error.getMessage(), "读取轨道超时"));
                }
 
+               // A rail reply may reach the server after a policy broadcast.
+               // This also catches an off/on/off change during a remote read.
+               if (policyRevision != BuildPolicy.revision()) {
+                  throw new IllegalArgumentException("建造模式已改变，请重新预览铁路路基");
+               }
                use.accept(RailBeds.arrange((List<RoadGraph.RailPath>)paths, selection.fittings(), selection.width()));
             } catch (IllegalStateException | IllegalArgumentException var9) {
                response.putBoolean("Error", true);
@@ -3808,14 +3840,14 @@ public final class EditorServer {
             for (Footprint.Cell c : g.cells()) {
                BlockPos p = new BlockPos(c.x(), (int)y - 1, c.z());
                if (s.edge().structure() == RoadGraph.Structure.GROUND
-                  && !Block.isShapeFullBlock(RoadCollisionBlocks.terrain(level, p).getCollisionShape(level, p))) {
+                  && !ForceBuild.enabled() && !Block.isShapeFullBlock(RoadCollisionBlocks.terrain(level, p).getCollisionShape(level, p))) {
                   throw new IllegalArgumentException("此处缺少完整地面承载：" + p.toShortString());
                }
 
                for (int h = 1; h <= Math.ceil(clearance); h++) {
                   BlockPos pos = p.above(h);
                   VoxelShape shape = RoadCollisionBlocks.terrain(level, pos).getCollisionShape(level, pos);
-                  if (!shape.isEmpty() && h - 1 + shape.min(Axis.Y) < clearance) {
+                  if (!shape.isEmpty() && h - 1 + shape.min(Axis.Y) < clearance && !ForceBuild.enabled()) {
                      throw new IllegalArgumentException("地形净空不足：" + pos.toShortString());
                   }
                }
@@ -3847,7 +3879,7 @@ public final class EditorServer {
                      for (AABB bounds : shape.toAabbs()) {
                         AABB box = bounds.move(pos);
                         double[] h = face.heights(box.minX, box.minZ, box.maxX, box.maxZ);
-                        if (h != null && box.maxY > h[0] + 1.0E-7 && box.minY < h[1] + clearance - 1.0E-7) {
+                        if (h != null && box.maxY > h[0] + 1.0E-7 && box.minY < h[1] + clearance - 1.0E-7 && !ForceBuild.enabled()) {
                            throw new IllegalArgumentException("道路或通行净空与方块相交：" + pos.toShortString());
                         }
                      }
@@ -4014,6 +4046,28 @@ public final class EditorServer {
    }
 
    @SubscribeEvent
+   public static void startPolicy(net.minecraftforge.event.server.ServerStartedEvent event) {
+      BuildPolicy.load(event.getServer());
+   }
+
+   @SubscribeEvent
+   public static void joinPolicy(net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent event) {
+      if (event.getEntity() instanceof ServerPlayer player) BuildPolicy.sync(player, false);
+   }
+
+   @SubscribeEvent
+   public static void policyPermissions(net.minecraftforge.event.entity.player.PermissionsChangedEvent event) {
+      if (event.getEntity() instanceof ServerPlayer player) {
+         // Forge fires before the permission update. Re-read the effective
+         // authority on the next server task, including cancelled updates.
+         var server = player.server;
+         server.tell(new net.minecraft.server.TickTask(server.getTickCount(), () -> {
+            if (server.getPlayerList().getPlayer(player.getUUID()) == player) BuildPolicy.sync(player, false);
+         }));
+      }
+   }
+
+   @SubscribeEvent
    public static void logout(PlayerLoggedOutEvent e) {
       forget(e.getEntity().getUUID());
    }
@@ -4021,6 +4075,7 @@ public final class EditorServer {
    @SubscribeEvent
    public static void dimension(PlayerChangedDimensionEvent e) {
       forget(e.getEntity().getUUID());
+      if (e.getEntity() instanceof ServerPlayer player) BuildPolicy.sync(player, false);
    }
 
    @SubscribeEvent
@@ -4049,6 +4104,7 @@ public final class EditorServer {
 
    @SubscribeEvent
    public static void stop(ServerStoppedEvent e) {
+      ForceBuild.synchronize(false);
       CustomBuildings.stop();
       EditorNetwork.clearPreviews();
       SignTextEdits.clear();

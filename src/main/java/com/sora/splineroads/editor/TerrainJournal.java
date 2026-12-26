@@ -197,7 +197,7 @@ final class TerrainJournal {
             var changes=page==null?TerrainEdits.decode(t.getList("Changes",Tag.TAG_COMPOUND)):page.changes(t.getBoolean("Undo"));
             var id=t.getUUID("Id");boolean committed=id.equals(store.lastTerrainTransaction);
             if(page!=null&&written==Integer.MAX_VALUE){
-                store.metro.reconcile(page,committed!=t.getBoolean("Undo"));store.setDirty();
+                store.metro.reconcile(page,committed!=t.getBoolean("Undo"),t.getBoolean("MetroForced"));store.setDirty();
             }
             if(!committed&&written<changes.size())changes=changes.subList(0,written);
             var save=new Pending(id,changes);

@@ -795,23 +795,39 @@ public final class InterchangeLayout {
         for(var leg:source.legs()){
             var raw=leg.knots();var a=moves.getOrDefault(raw.get(0).point(),zero);var b=moves.getOrDefault(raw.get(raw.size()-1).point(),zero);
             double length=0;for(int i=1;i<raw.size();i++)length+=raw.get(i).point().distance(raw.get(i-1).point());
+            // A one-ended weaving strip is really the start or end of one loop.
+            // The wide end stays at the fitted loop node. Fit the thin end to
+            // the actual shoulder before joining it to the loop below.
+            boolean single=style.selectableLoops()&&singleEnded(leg);
+            boolean opening=single&&raw.get(0).width()<raw.get(raw.size()-1).width();
+            double full=single?widest(leg):0;
             var firstApproach=anchors.containsKey(raw.get(0).point())?null:earlyApproach(source,profiles,style,leg,true);
             var lastApproach=anchors.containsKey(raw.get(raw.size()-1).point())?null:earlyApproach(source,profiles,style,leg,false);
             double walked=0,blendLength=Math.min(64,length/2),widthScale=leg.ramp()?1:profiles.get(leg).width()/widest(leg);var knots=new ArrayList<Knot>();
             for(int i=0;i<raw.size();i++){
                 var knot=raw.get(i);if(i>0)walked+=knot.point().distance(raw.get(i-1).point());
                 var point=scale(knot.point(),scale);
+                double width=knot.width()*widthScale;
                 if(leg.ramp()){
                     if(leg.name().startsWith("连续集散道 ")){
                         // A single-ended collector has a smooth width taper. Its centre
                         // must follow that width so the shared motor edge stays fixed;
                         // linearly blending endpoint shifts made the inner seam wander.
-                        var fitted=collectorPosition(source,profiles,knot.point(),raw.get(raw.size()-1).point().sub(raw.get(0).point()),knot.width(),scale);
+                        var axis=raw.get(raw.size()-1).point().sub(raw.get(0).point());
+                        if(single){
+                            var main=host(source,knot.point(),axis);
+                            if(main!=null){
+                                int side=main.lateral()<0?-1:1;
+                                double tip=hasEmergencyShoulder(profiles.get(main.leg()),side)?3:FAN_TIP;
+                                double d=(opening?walked:length-walked)*scale;
+                                width=full-(full-tip)*fade(d,Math.min(24,length*scale/2));
+                            }
+                        }
+                        var fitted=collectorPosition(source,profiles,knot.point(),axis,width,scale);
                         point=fitted!=null?fitted:point.add(a.mix(b,walked/length));
                     }
                     else point=point.add(a.mul(fade(walked,blendLength))).add(b.mul(fade(length-walked,blendLength)));
                 }
-                double width=knot.width()*widthScale;
                 boolean fromStart=lastApproach==null||firstApproach!=null&&walked<=length/2;
                 var approach=fromStart?firstApproach:lastApproach;
                 if(approach!=null){
@@ -841,7 +857,38 @@ public final class InterchangeLayout {
             legs.add(new Leg(leg.name(),leg.ramp(),List.copyOf(knots)));
         }
         double amount=scale;
-        return new Layout(source.directions().stream().map(p->scale(p,amount)).toList(),collectorEndFaces(legs));
+        var fitted=collectorEndFaces(legs);
+        return new Layout(source.directions().stream().map(p->scale(p,amount)).toList(),
+            style.selectableLoops()?joinLoopTapers(fitted):fitted);
+    }
+    private static boolean singleEnded(Leg leg){
+        var path=leg.knots();
+        return leg.name().startsWith("连续集散道 ")&&Math.abs(path.get(0).width()-path.get(path.size()-1).width())>1e-5;
+    }
+    /** Only join the taper that ends at the loop's own node, in travel order.
+     * The ordinary ramp pipeline now measures the real mouth and owns both
+     * outlines, the guide dashes and the guardrail cut. Double-ended collector
+     * lanes connecting two loops remain independent. */
+    private static List<Leg> joinLoopTapers(List<Leg> legs){
+        var before=new HashMap<Point3,Leg>();var after=new HashMap<Point3,Leg>();
+        for(var leg:legs)if(singleEnded(leg)){
+            var path=leg.knots();var start=path.get(0);var end=path.get(path.size()-1);
+            if(start.width()<end.width())before.put(end.point(),leg);
+            else after.put(start.point(),leg);
+        }
+        var joined=new ArrayList<Leg>();var used=Collections.newSetFromMap(new IdentityHashMap<Leg,Boolean>());
+        for(var leg:legs){
+            if(!leg.name().endsWith(" 环绕")){joined.add(leg);continue;}
+            var path=leg.knots();var merged=new ArrayList<Knot>();
+            var entry=before.remove(path.get(0).point());
+            var exit=after.remove(path.get(path.size()-1).point());
+            if(entry!=null){merged.addAll(entry.knots().subList(0,entry.knots().size()-1));used.add(entry);}
+            merged.addAll(path);
+            if(exit!=null){merged.addAll(exit.knots().subList(1,exit.knots().size()));used.add(exit);}
+            joined.add(new Leg(leg.name(),true,List.copyOf(merged)));
+        }
+        joined.removeIf(used::contains);
+        return List.copyOf(joined);
     }
     /** A loop and its collector meet across a full end face, not just one center
      * point. Fitting their centers independently rotated the loop's first chord

@@ -1,5 +1,6 @@
 package com.sora.splineroads.editor;
 
+import com.sora.splineroads.graph.ForceBuild;
 import com.sora.splineroads.graph.Point3;
 import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
@@ -84,7 +85,7 @@ public final class AreaPlanting {
             var col=new BlockPos(x,0,z);
             if(!level.getWorldBorder().isWithinBounds(col)||!level.hasChunkAt(col))throw new IllegalArgumentException("请确保整个区域都在世界边界和已加载区块内");
             var root=level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,col);
-            if(species.sapling.defaultBlockState().canSurvive(level,root)&&replaceable(level.getBlockState(root)))
+            if(ForceBuild.enabled() || species.sapling.defaultBlockState().canSurvive(level,root)&&replaceable(level.getBlockState(root)))
                 candidates.add(root);
         }
         Collections.shuffle(candidates,new Random(random.nextLong()));
@@ -124,7 +125,7 @@ public final class AreaPlanting {
             int r=config.minimumSize.getSizeAtHeight(height,y);
             for(int x=-r;x<=r;x++)for(int z=-r;z<=r;z++){
                 var pos=root.offset(x,y,z);
-                if(occupied.contains(pos)||!replaceable(level.getBlockState(pos)))return Map.of();
+                if(occupied.contains(pos)||!ForceBuild.enabled()&&!replaceable(level.getBlockState(pos)))return Map.of();
             }
         }
         var blocks=new LinkedHashMap<BlockPos,BlockState>();var leaves=new HashMap<BlockPos,BlockState>();
@@ -150,8 +151,16 @@ public final class AreaPlanting {
         for(var cell:blocks.entrySet()){
             var pos=cell.getKey();var before=level.getBlockState(pos);
             if(!area.contains(pos.getX()+.5,pos.getZ()+.5)||occupied.contains(pos)||level.isOutsideBuildHeight(pos)
-                ||!level.mayInteract(player,pos)||before.hasBlockEntity())return Map.of();
-            if(!pos.equals(root.below())&&!replaceable(before))return Map.of();
+                ||!level.mayInteract(player,pos))return Map.of();
+            if(before.hasBlockEntity()){
+                // A planter may straddle a chest. Never replace its inventory
+                // with the tree generator's proposed dirt or foliage.
+                if(ForceBuild.enabled())continue;
+                return Map.of();
+            }
+            if(!pos.equals(root.below())&&!replaceable(before)&&!ForceBuild.enabled())return Map.of();
+            if(ForceBuild.enabled()&&(before.is(net.minecraft.world.level.block.Blocks.BEDROCK)
+                ||com.sora.splineroads.RoadCollisionBlocks.isDeck(before)))continue;
             if(before!=cell.getValue())result.put(pos,new TerrainEdits.Delta(pos,new TerrainEdits.State(before,null),new TerrainEdits.State(cell.getValue(),null)));
         }
         return result;

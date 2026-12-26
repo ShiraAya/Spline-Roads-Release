@@ -286,7 +286,7 @@ final class CartographicMesh {
                case CHERRY_LEAVES -> CartographicMesh.Material.CHERRY;
                case OAK_LOG, BIRCH_LOG, SPRUCE_LOG, CHERRY_LOG -> CartographicMesh.Material.LOG;
                case PAINT, ROAD_MARKING, SIGN_BOARD, TOLL_STRUCTURE -> !part.solid() && !(part.height() > 0.09) ? null : CartographicMesh.Material.CONCRETE;
-               case CONCRETE -> CartographicMesh.Material.CONCRETE;
+               case CONCRETE, PIER -> CartographicMesh.Material.CONCRETE;
                case ROAD_PAVEMENT -> CartographicMesh.Material.ASPHALT;
                case LAMP, TOLL_BEACON -> CartographicMesh.Material.PAVING;
             };

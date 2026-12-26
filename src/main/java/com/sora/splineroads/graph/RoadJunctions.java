@@ -132,7 +132,7 @@ public final class RoadJunctions {
         if(startContact&&endContact)proposal=continueMarkings(List.of(proposal),sorted).get(0);
         var departure=ramp&&startContact&&proposal.start().socket()==null?LaneJunctions.find(proposal.start(),sorted,from):directFrom;
         var arrival=ramp&&endContact&&proposal.end().socket()==null?LaneJunctions.find(proposal.end(),sorted,to):directTo;
-        if(departure!=null&&arrival!=null&&departure.host().equals(arrival.host())&&
+        if(!ForceBuild.enabled()&&departure!=null&&arrival!=null&&departure.host().equals(arrival.host())&&
             proposal.ribbon().stations().stream().allMatch(s->{
                 var host=departure.host().ribbon();var at=host.station(Gantries.project(host,s.center()));
                 return at.center().distance(s.center())<=departure.host().edge().profile().width()/2+1e-7;
@@ -143,7 +143,7 @@ public final class RoadJunctions {
         for(var s:sorted){
             if(s.edge().interchange()!=null||!s.edge().rail().sources().isEmpty())continue;
             for(var h:intersections(proposal.curve(),s.curve())){
-                if(s.edge().toll()!=null&&h.known>EPS&&h.known<1-EPS||proposal.edge().toll()!=null&&h.proposed>EPS&&h.proposed<1-EPS)throw new IllegalArgumentException("道路与收费站相交，请连接站区端口");
+                if(s.edge().toll()!=null&&h.known>EPS&&h.known<1-EPS||proposal.edge().toll()!=null&&h.proposed>EPS&&h.proposed<1-EPS){if(ForceBuild.enabled())continue;throw new IllegalArgumentException("道路与收费站相交，请连接站区端口");}
                 if(h.proposed<EPS&&departure!=null&&s.equals(departure.host())||
                     h.proposed>1-EPS&&arrival!=null&&s.equals(arrival.host()))continue;
                 var n=endpoint(s,h.known);
@@ -155,8 +155,12 @@ public final class RoadJunctions {
                         n=seam;reuseSeam=true;
                     }
                 }
-                if(n!=null&&n.oneSide()&&endpoint(proposal,h.proposed)==null)
+                if(n!=null&&n.oneSide()&&endpoint(proposal,h.proposed)==null){
+                    // Preserve the existing socket. The new centreline may
+                    // cross through it without rewriting the one-sided node.
+                    if(ForceBuild.enabled())continue;
                     throw new IllegalArgumentException("单边路口仅允许从主路另一侧接入支路端点");
+                }
                 if(n==null)for(var prior:hubs)if(prior.position().distance(h.point)<1e-5){n=prior;break;}
                 if(n==null)n=endpoint(proposal,h.proposed);
                 if(n==null)n=new RoadGraph.Node(UUID.randomUUID(),h.point);

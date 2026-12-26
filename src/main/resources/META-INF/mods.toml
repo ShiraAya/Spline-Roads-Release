@@ -4,10 +4,10 @@ license="Spline Roads Non-Commercial License"
 [[mods]]
 modId="splineroads"
 version="${file.jarVersion}"
-displayName="Spline Roads · 规划 2.6 + 地铁 1.2"
+displayName="Spline Roads"
 logoFile="splineroads-logo.png"
 authors="Sora"
-description='''城市道路网络编辑器 3.1.0。'''
+description='''城市道路网络编辑器 3.1.1。'''
 [[dependencies.splineroads]]
 modId="forge"
 mandatory=true

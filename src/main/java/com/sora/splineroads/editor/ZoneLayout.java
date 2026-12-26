@@ -1,5 +1,6 @@
 package com.sora.splineroads.editor;
 
+import com.sora.splineroads.graph.ForceBuild;
 import com.sora.splineroads.graph.CrossSection;
 import com.sora.splineroads.graph.Footprint;
 import com.sora.splineroads.graph.Gantries;
@@ -245,6 +246,7 @@ public final class ZoneLayout {
       CrossSection profile = road.edge().profile();
       RoadRibbon ribbon = road.ribbon();
       HashSet<Cell> taken = new HashSet<>();
+      if (ForceBuild.enabled()) return taken;
       HashSet<UUID> selected = new HashSet<>(road.ids());
       DoubleSummaryStatistics xs = ribbon.stations().stream().mapToDouble(sx -> sx.center().x()).summaryStatistics();
       DoubleSummaryStatistics zs = ribbon.stations().stream().mapToDouble(sx -> sx.center().z()).summaryStatistics();
@@ -476,11 +478,11 @@ public final class ZoneLayout {
                   throw ZoneMove.error("占用预留地块", q);
                }
 
-               if (other.contains(cell(q))) {
+               if (!ForceBuild.enabled() && other.contains(cell(q))) {
                   throw ZoneMove.error("与相邻地块重叠", q);
                }
 
-               if (street.contains(cell(q)) || taken.contains(cell(q))) {
+               if (!ForceBuild.enabled() && (street.contains(cell(q)) || taken.contains(cell(q)))) {
                   throw ZoneMove.error("与道路或路口重叠", q);
                }
 

@@ -1,5 +1,6 @@
 package com.sora.splineroads.editor;
 
+import com.sora.splineroads.graph.ForceBuild;
 import com.mojang.logging.LogUtils;
 import com.sora.splineroads.editor.BuildWorkload.NeedsChunks;
 import com.sora.splineroads.editor.EditHistory.Change;
@@ -52,6 +53,10 @@ final class ZoneJobs {
    }
 
    static ZoneJobs.Page prepare(Path path, StreetZone.Lot lot, List<TerrainEdits.Delta> changes, Change roads) {
+      return prepare(path, lot, changes, roads, false);
+   }
+
+   private static ZoneJobs.Page prepare(Path path, StreetZone.Lot lot, List<TerrainEdits.Delta> changes, Change roads, boolean forced) {
       try {
          UUID id = UUID.randomUUID();
          CompoundTag tag = new CompoundTag();
@@ -78,7 +83,7 @@ final class ZoneJobs {
          }
 
          return rails != null
-            ? HubRails.journal(lot, changes, roads, id, rails, false)
+            ? HubRails.journal(lot, changes, roads, id, rails, false, forced)
             : new ZoneJobs.Page(lot, changes, new TerrainJournal.Prepared(id, bytes), roads, null);
       } catch (IOException var14) {
          throw new UncheckedIOException(var14);
@@ -86,6 +91,10 @@ final class ZoneJobs {
    }
 
    static ZoneJobs.Page read(Path path, boolean undo) {
+      return read(path, undo, false);
+   }
+
+   private static ZoneJobs.Page read(Path path, boolean undo, boolean forced) {
       try {
          CompoundTag tag = NbtIo.readCompressed(path.toFile());
          StreetZone.Lot lot = StreetZone.Lot.read(tag.getCompound("Lot"));
@@ -110,7 +119,7 @@ final class ZoneJobs {
             }
 
             return tag.contains("HubPlan")
-               ? HubRails.journal(lot, changes, roads, tag.getUUID("Id"), MetroPlan.read(tag.getCompound("HubPlan")), undo)
+               ? HubRails.journal(lot, changes, roads, tag.getUUID("Id"), MetroPlan.read(tag.getCompound("HubPlan")), undo, forced)
                : replay(lot, changes, roads);
          }
       } catch (IOException var7) {
@@ -221,82 +230,84 @@ final class ZoneJobs {
    void tick(ServerLevel level, GraphStorage store) {
       if (!this.running.isEmpty()) {
          ZoneJobs.Job job = this.running.values().stream().filter(j -> j.transaction != null).findFirst().orElse(this.running.values().iterator().next());
-         if (job.transaction == null && this.running.size() > 1) {
-            this.running.remove(job.owner);
-            this.running.put(job.owner, job);
-         }
+         try (var policy = ForceBuild.scope(job.forced)) {
+            if (job.transaction == null && this.running.size() > 1) {
+               this.running.remove(job.owner);
+               this.running.put(job.owner, job);
+            }
 
-         ServerPlayer player = level.getServer().getPlayerList().getPlayer(job.owner);
-         if (player == null || player.serverLevel() != level || !player.isCreative() || !player.mayBuild()) {
-            if (job.transaction != null) {
-               job.install(level, store, null);
+            ServerPlayer player = level.getServer().getPlayerList().getPlayer(job.owner);
+            if (player == null || player.serverLevel() != level || !player.isCreative() || !player.mayBuild()) {
                if (job.transaction != null) {
+                  job.install(level, store, null);
+                  if (job.transaction != null) {
+                     return;
+                  }
+               }
+
+               job.release(level);
+               if (job.history()) {
                   return;
                }
+
+               job.cancelled = true;
+               player = null;
             }
 
-            job.release(level);
-            if (job.history()) {
-               return;
-            }
-
-            job.cancelled = true;
-            player = null;
-         }
-
-         if (!TerrainJournal.advanceCheckpoint(level)) {
-            if (TerrainJournal.checkpointFailed(level) && !job.reported) {
-               job.release(level);
-               job.tell(player, "区块存盘失败，已保留恢复日志，请检查磁盘后重进", false, true);
-               job.reported = true;
-            }
-         } else {
-            ZoneJobs.Entry entry = job.entry;
-            String failure = null;
-            if (entry.size > 0 && !store.history.contains(entry.id)) {
-               failure = "撤销记录已变化，街区任务已停止";
-            }
-
-            if (job.transaction != null || failure == null && !job.cancelled && job.done() < job.total()) {
-               if (level.getGameTime() % 10L == 0L) {
-                  job.tell(player, "街区" + job.action() + " · " + job.done() + "/" + job.total() + " 块", true, false);
+            if (!TerrainJournal.advanceCheckpoint(level)) {
+               if (TerrainJournal.checkpointFailed(level) && !job.reported) {
+                  job.release(level);
+                  job.tell(player, "区块存盘失败，已保留恢复日志，请检查磁盘后重进", false, true);
+                  job.reported = true;
+               }
+            } else {
+               ZoneJobs.Entry entry = job.entry;
+               String failure = null;
+               if (entry.size > 0 && !store.history.contains(entry.id)) {
+                  failure = "撤销记录已变化，街区任务已停止";
                }
 
-               try {
-                  if (job.transaction != null) {
-                     job.install(level, store, player);
-                  } else {
-                     job.step(level, store, player);
+               if (job.transaction != null || failure == null && !job.cancelled && job.done() < job.total()) {
+                  if (level.getGameTime() % 10L == 0L) {
+                     job.tell(player, "街区" + job.action() + " · " + job.done() + "/" + job.total() + " 块", true, false);
                   }
 
-                  return;
-               } catch (ZoneJobs.RailUnavailable var8) {
-                  failure = var8.getMessage();
-               } catch (RuntimeException var9) {
-                  LogUtils.getLogger().error("Zone operation stopped at lot {}", job.done(), var9);
-                  failure = "街区任务中止，请检查存档和历史文件";
-               }
-            }
+                  try {
+                     if (job.transaction != null) {
+                        job.install(level, store, player);
+                     } else {
+                        job.step(level, store, player);
+                     }
 
-            job.discard(level);
-            this.running.remove(job.owner);
-            if (job.history() && failure == null) {
-               if (entry.detached.cardinality() == entry.size) {
-                  store.history.forget(job.owner, entry.id);
-               } else {
-                  store.history.move(job.owner, entry.id, job.undo);
+                     return;
+                  } catch (ZoneJobs.RailUnavailable var8) {
+                     failure = var8.getMessage();
+                  } catch (RuntimeException var9) {
+                     LogUtils.getLogger().error("Zone operation stopped at lot {}", job.done(), var9);
+                     failure = "街区任务中止，请检查存档和历史文件";
+                  }
                }
 
-               store.setDirty();
-               level.getDataStorage().save();
-            }
+               job.discard(level);
+               this.running.remove(job.owner);
+               if (job.history() && failure == null) {
+                  if (entry.detached.cardinality() == entry.size) {
+                     store.history.forget(job.owner, entry.id);
+                  } else {
+                     store.history.move(job.owner, entry.id, job.undo);
+                  }
 
-            String result = (failure != null ? failure + " · " : (job.cancelled ? "已停止 · " : "")) + "已" + job.action() + " " + job.changed + " 栋";
-            if (job.skipped > 0) {
-               result = result + " · 保留 " + job.skipped + " 块" + (job.reason.isEmpty() ? "" : " · " + job.reason);
-            }
+                  store.setDirty();
+                  level.getDataStorage().save();
+               }
 
-            job.tell(player, result, false, failure != null || !job.history() && job.changed == 0);
+               String result = (failure != null ? failure + " · " : (job.cancelled ? "已停止 · " : "")) + "已" + job.action() + " " + job.changed + " 栋";
+               if (job.skipped > 0) {
+                  result = result + " · 保留 " + job.skipped + " 块" + (job.reason.isEmpty() ? "" : " · " + job.reason);
+               }
+
+               job.tell(player, result, false, failure != null || !job.history() && job.changed == 0);
+            }
          }
       }
    }
@@ -314,6 +325,7 @@ final class ZoneJobs {
 
             for (ZoneJobs.Job job : this.running.values()) {
                if (job.history() && job.entry == entry) {
+                  if (job.forced) tag.putBoolean("Forced",true);
                   tag.putUUID("Replay", job.owner);
                   tag.putBoolean("Undo", job.undo);
                }
@@ -336,6 +348,7 @@ final class ZoneJobs {
          this.entries.put(entry.id, entry);
          if (tag.hasUUID("Replay")) {
             ZoneJobs.Job job = new ZoneJobs.Job(entry, tag.getUUID("Replay"), -1L, null, tag.getBoolean("Undo"));
+            job.forced = tag.getBoolean("Forced");
             this.running.put(job.owner, job);
          }
       }
@@ -372,6 +385,7 @@ final class ZoneJobs {
    }
 
    private static final class Job {
+      boolean forced = ForceBuild.enabled();
       final ZoneJobs.Entry entry;
       final UUID owner;
       final long request;
@@ -577,7 +591,7 @@ final class ZoneJobs {
             this.pending = CompletableFuture.supplyAsync(
                () -> page.rails == null
                   ? ZoneJobs.replay(page.lot, updated, page.roads)
-                  : HubRails.journal(page.lot, updated, page.roads, page.rails.id(), page.rails.plan(), this.undo),
+                  : HubRails.journal(page.lot, updated, page.roads, page.rails.id(), page.rails.plan(), this.undo, this.forced),
                ZoneJobs.IO
             );
             return false;
@@ -596,11 +610,15 @@ final class ZoneJobs {
                   }
 
                   boolean reverse = this.undo;
-                  this.pending = CompletableFuture.supplyAsync(() -> ZoneJobs.read(path, reverse), ZoneJobs.IO);
+                  this.pending = CompletableFuture.supplyAsync(() -> ZoneJobs.read(path, reverse, this.forced), ZoneJobs.IO);
                } else {
                   StreetZone.Lot lot = this.lots.get(this.cursor);
                   if (this.shell == null) {
-                     this.shell = CompletableFuture.supplyAsync(() -> ZoneBuildings.blocks(lot));
+                     this.shell = CompletableFuture.supplyAsync(() -> {
+                        try (var policy = ForceBuild.scope(this.forced)) {
+                           return ZoneBuildings.blocks(lot);
+                        }
+                     });
                   }
 
                   if (!this.ready(level, lot) || !this.shell.isDone()) {
@@ -631,7 +649,7 @@ final class ZoneJobs {
                   }
 
                   StreetZone.Lot actual=fitted;
-                  this.pending = CompletableFuture.supplyAsync(() -> ZoneJobs.prepare(path, actual, changes, infrastructure), ZoneJobs.IO);
+                  this.pending = CompletableFuture.supplyAsync(() -> ZoneJobs.prepare(path, actual, changes, infrastructure, this.forced), ZoneJobs.IO);
                }
 
                return;
@@ -782,7 +800,7 @@ final class ZoneJobs {
          } catch (RuntimeException var9) {
             TerrainJournal.recover(level, store, this.written);
             if (this.railMutation != null && this.railMutation.isDone() && !this.railMutation.isCompletedExceptionally()) {
-               store.metro.reconcile(page.rails, this.undo);
+               store.metro.reconcile(page.rails, this.undo, this.forced);
                store.setDirty();
             }
 

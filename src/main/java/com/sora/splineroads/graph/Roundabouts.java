@@ -177,6 +177,8 @@ public final class Roundabouts {
                .stream()
                .map(band -> e.profile().bands().stream().filter(old -> old.id().equals(band.id())).findFirst().orElse(band))
                .toList();
+            // Preserve auxiliary bands and their taper IDs when editing the island finish.
+            if (lanes == circulatingLanes(e.profile())) bands = e.profile().bands();
             CrossSection nextProfile = new CrossSection(
                profile.id(),
                e.profile().version(),
@@ -268,8 +270,21 @@ public final class Roundabouts {
       );
    }
 
+   public static int circulatingLanes(CrossSection profile) {
+      return (int) profile.bands().stream().filter(b -> b.id().startsWith("ring_lane_")).count();
+   }
+
    public static boolean ring(CrossSection profile) {
-      return profile.id().startsWith("roundabout_") && profile.bands().stream().allMatch(b -> b.id().startsWith("ring_lane_"));
+      if (!profile.id().startsWith("roundabout_")) return false;
+      // A taper splits the ring into work sections. Some have extra lanes
+      // or divider buffers, but still own the same circulating pavement.
+      boolean circulating = false;
+      for (var band : profile.bands()) {
+         String id = band.id();
+         if (id.startsWith("ring_lane_")) circulating = true;
+         else if (!id.startsWith(RampSections.ADDED_PREFIX) && !id.startsWith(RampSections.SIDE_BUFFER_PREFIX)) return false;
+      }
+      return circulating;
    }
 
    public static boolean left(CrossSection profile) {
@@ -282,10 +297,50 @@ public final class Roundabouts {
       return ring(profile) && !profile.id().contains("_guard");
    }
 
-   /** Recover a sector's apex from its end normals, including after an arm splits the arc. */
+   // The normals of a split *cubic* do not meet at the original circle
+   // centre. Invert the two tangent directions on the original unit octant,
+   // then use the chord to recover its scale and translation. This works on
+   // old saves too, without storing extra nodes or depending on loaded peers.
+   private static double parameter(RoadCurve unit, Point3 tangent, int sign) {
+      double lo = 0, hi = 1;
+      for (int i = 0; i < 44; i++) {
+         double t = (lo + hi) / 2;
+         Point3 u = unit.tangent(t);
+         if (sign * (u.x() * tangent.z() - u.z() * tangent.x()) > 0) lo = t;
+         else hi = t;
+      }
+      return (lo + hi) * 0.5;
+   }
+
+   private static Point3 originalCenter(RoadCurve arc, int sign) {
+      double step = Math.PI / 4;
+      Point3 middle = arc.tangent(.5);
+      double angle = Math.atan2(middle.z(), middle.x()) - sign * Math.PI / 2;
+      double from = Math.floor(angle / step) * step + (sign < 0 ? step : 0);
+      double to = from + sign * step;
+      Point3 p = new Point3(Math.cos(from), 0, Math.sin(from));
+      Point3 q = new Point3(Math.cos(to), 0, Math.sin(to));
+      double handle = sign * 4 * Math.tan(step / 4) / 3;
+      RoadCurve unit = new RoadCurve(p, p.add(new Point3(-p.z(), 0, p.x()).mul(handle)),
+         q.sub(new Point3(-q.z(), 0, q.x()).mul(handle)), q);
+      double t0 = parameter(unit, arc.tangent(0), sign), t1 = parameter(unit, arc.tangent(1), sign);
+      if (t1 - t0 < 1e-6) return null;
+      Point3 u = unit.at(t0), v = unit.at(t1);
+      double scale = arc.start().distance(arc.end()) / u.distance(v);
+      if (!(scale > 0 && scale <= MAX_RADIUS + .5)) return null;
+      Point3 center = arc.start().sub(u.mul(scale));
+      // Fall back to normals for nonstandard or transformed legacy arcs.
+      if (center.add(v.mul(scale)).distance(arc.end()) > 1e-6 ||
+          center.add(unit.at((t0 + t1) * .5).mul(scale)).distance(arc.at(.5)) > 1e-6) return null;
+      return new Point3(Math.rint(center.x() * 1e6) / 1e6, center.y(), Math.rint(center.z() * 1e6) / 1e6);
+   }
+
+   /** Return the common apex even when an arm splits an octant. */
    public static Point3 apex(RoadGraph.Segment road) {
       if (!ring(road.edge().profile())) return null;
       Point3 a = road.start().position(), b = road.end().position();
+      Point3 original = originalCenter(road.curve(), left(road.edge().profile()) ? 1 : -1);
+      if (original != null) return original;
       Point3 ta = road.curve().tangent(0.0), tb = road.curve().tangent(1.0);
       double ax = -ta.z(), az = ta.x(), bx = -tb.z(), bz = tb.x();
       double det = ax * bz - az * bx;

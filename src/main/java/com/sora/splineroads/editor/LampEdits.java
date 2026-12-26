@@ -57,6 +57,7 @@ final class LampEdits {
         if(!before.presented().edge().streetLights().contains(old)||!next.presented().edge().streetLights().contains(lamp))
             throw new IllegalArgumentException("路灯不能放置在分隔带开口处");
         var level=player.serverLevel();var decor=StreetDecorStore.server(level);
+        boolean force=ForceBuild.enabled();
         // A fixture edit does not rebake the deck. Verify the raw state as well
         // as the usual terrain view, which intentionally hides SR collision plates.
         for(var delta:change.deltas()){
@@ -73,6 +74,11 @@ final class LampEdits {
                 for(int y=(int)Math.floor(bottom+1e-7);y<top-1e-7;y++){
                     var pos=new BlockPos(x,y,z);
                     if(!level.hasChunkAt(pos))throw new BuildWorkload.NeedsChunks(pos);
+                    if(force){
+                        if(!level.isInWorldBounds(pos)||!level.getWorldBorder().isWithinBounds(pos)||!level.mayInteract(player,pos))
+                            throw new IllegalArgumentException("路灯范围包含受保护位置或超出世界边界");
+                        continue;
+                    }
                     var state=State.at(level,pos).block();
                     if(state.isAir()||state.is(Blocks.LIGHT))continue;
                     for(var local:state.getCollisionShape(level,pos).toAabbs()){
@@ -85,7 +91,7 @@ final class LampEdits {
             var box=new AABB(face.a().x(),face.a().y(),face.a().z(),face.b().x(),face.b().y(),face.b().z())
                     .minmax(new AABB(face.b().x(),face.b().y(),face.b().z(),face.c().x(),face.c().y(),face.c().z()))
                     .expandTowards(0,-face.thickness(),0);
-            if(decor.overlaps(box))throw new RoadEnvelope.Conflict(lamp.foot(),"路灯与街道设施相交");
+            if(!force&&decor.overlaps(box))throw new RoadEnvelope.Conflict(lamp.foot(),"路灯与街道设施相交");
         }
     }
     static Set<BlockPos> heads(StreetLights.Site lamp){
@@ -120,10 +126,15 @@ final class LampEdits {
         var touched=new HashSet<BlockPos>();
         for(var head:next)for(int drop=0;drop<=4;drop++)touched.add(head.below(drop));
         var owned=new HashMap<BlockPos,Delta>();
-        for(var list:terrain.values())for(var d:list)if(touched.contains(d.pos()))owned.merge(d.pos(),d,Delta::shared);
+        for(var list:terrain.values())for(var d:list)if(touched.contains(d.pos()))owned.merge(d.pos(),d,Delta::recorded);
         for(var head:next)for(int drop=0;drop<=4;drop++){
             var p=head.below(drop);var live=raw.at(p);
-            if(!live.block().isAir()&&!live.block().is(Blocks.LIGHT))break;
+            if(!live.block().isAir()&&!live.block().is(Blocks.LIGHT)){
+                // A forced lamp head may intersect a solid block. Leave it
+                // intact and still survey the independent lower light source.
+                if(drop==0&&ForceBuild.enabled())continue;
+                break;
+            }
             if(drop!=0&&drop!=4)continue;
             var original=originalAt(owned,p,live);
             // Never take ownership of a player's pre-existing invisible light.

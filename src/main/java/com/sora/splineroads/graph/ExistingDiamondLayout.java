@@ -26,7 +26,7 @@ public final class ExistingDiamondLayout {
         UUID upperId=(firstUpper?first:second).edge().alignment(),lowerId=(firstUpper?second:first).edge().alignment();
         var upper=firstUpper?firstPath:secondPath;var lower=firstUpper?secondPath:firstPath;
         double middle=firstUpper?two:one;var center=lower.path().station(middle).center();
-        if(Math.abs(oneAt.center().y()-twoAt.center().y())<6)
+        if(!ForceBuild.enabled()&&Math.abs(oneAt.center().y()-twoAt.center().y())<6)
             throw new IllegalArgumentException("上下主路高差不足 6 米，无法保留下层道路净空");
         // Check both directions before splitting anything; the landing depends on the actual outside bands.
         for(var flow:List.of(CrossSection.Flow.FORWARD,CrossSection.Flow.REVERSE)){

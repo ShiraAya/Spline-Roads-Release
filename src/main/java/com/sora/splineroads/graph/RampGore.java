@@ -146,11 +146,45 @@ public final class RampGore {
         }
         public RampMouths.Layout geometry(){return geometry;}
         public List<RoadFixtures.Part> parts(UUID id){return parts.getOrDefault(id,List.of());}
+        /** Shared lanes already paint their own dashed inner line. The collector
+         * deck starts at the host motor edge and only covers the outer half of
+         * a stripe centred on that edge. Mask the whole stripe on the host only,
+         * clipped to this work piece and the actually loaded collector span.
+         * Keep these masks local to this layout even when nose paint is reused. */
+        private void weavingMasks(RoadGraph.Segment main,Set<RoadEnvelope.Deck> result){
+            if(main.edge().interchange()==null||main.edge().laneConnector())return;
+            var path=main.ribbon();
+            for(var lane:geometry.alignments()){
+                int inner=InterchangeLayout.weavingSide(lane.profile());
+                if(inner==0||!InterchangeLayout.same(main.edge(),lane.pieces().get(0).edge()))continue;
+                double offset=inner*lane.profile().width()/2;
+                double start=RampMouths.project(path,lane.fromEnd(true,0).at(offset)).station().length();
+                double end=RampMouths.project(path,lane.fromEnd(false,0).at(offset)).station().length();
+                double from=Math.min(start,end),to=Math.max(start,end);
+                if(to-from<1e-6)continue;
+                var rows=path.stations();
+                for(int i=1;i<rows.size();i++){
+                    double lo=Math.max(from,rows.get(i-1).length()),hi=Math.min(to,rows.get(i).length());
+                    if(hi-lo<1e-6)continue;
+                    var mid=path.station((lo+hi)/2);
+                    var shared=RampMouths.project(lane.path(),mid.center()).station();
+                    if(Math.abs(RampMouths.dot(RampMouths.tangent(mid),RampMouths.tangent(shared)))<.94)continue;
+                    int side=RampMouths.dot(shared.center().sub(mid.center()),new Point3(mid.rightX(),0,mid.rightZ()))<0?-1:1;
+                    double edge=RampMouths.motorPaintEdge(main.edge().profile(),side);
+                    var hostPoint=mid.at(edge);var inside=shared.at(offset);
+                    // The painted centre on a narrow shoulder is inset by 20 cm.
+                    if(Math.abs(inside.y()-hostPoint.y())>.12||inside.distance(hostPoint)>.55)continue;
+                    var a=path.station(lo);var b=path.station(hi);
+                    result.addAll(triangles(List.of(a.at(edge-.26),a.at(edge+.26),b.at(edge+.26),b.at(edge-.26))));
+                }
+            }
+        }
         public List<RoadEnvelope.Deck> masks(UUID id){
             return masks.computeIfAbsent(id,key->{
                 var run=roads.get(id);if(run==null)return List.of();
                 var piece=run.pieces().stream().filter(s->s.edge().id().equals(id)).findFirst().orElseThrow();
                 var result=new LinkedHashSet<RoadEnvelope.Deck>();double half=piece.edge().profile().width()/2;
+                weavingMasks(piece,result);
                 var rows=piece.ribbon().stations();
                 for(int i=1;i<rows.size();i++)for(var face:closed.near(rows.get(i-1).at(-half),rows.get(i-1).at(half),rows.get(i).at(-half),rows.get(i).at(half))){
                     var owner=closedOwners.get(face);
@@ -159,7 +193,9 @@ public final class RampGore {
                         result.add(piece.edge().profile().roadClass()==CrossSection.RoadClass.RAMP
                                 ?new RoadEnvelope.Deck(face.a(),face.b(),face.c(),0,OWN_OUTLINE):face);
                 }
-                if(piece.edge().interchange()!=null&&(piece.edge().interchange().diamondRamp()||run.pieces().stream()
+                var draft=piece.edge().freeRamp();
+                boolean continuation=draft!=null&&(draft.startTerminal().snapNodeId()!=null||draft.endTerminal().snapNodeId()!=null);
+                if(continuation||piece.edge().interchange()!=null&&(piece.edge().interchange().diamondRamp()||run.pieces().stream()
                         .anyMatch(s->s.start().socket()!=null&&s.start().socket().side()==0||s.end().socket()!=null&&s.end().socket().side()==0))){
                     // Only the ramp's own outlines stop where its guardrails open onto the
                     // lower carriageway. The neighbouring lane dividers have a different owner.
@@ -285,8 +321,16 @@ public final class RampGore {
             var outsideA=justOutside(edgeA,a);var outsideB=justOutside(edgeB,b);
             for(var surface:pavement.near(edgeA,edgeB,outsideA,outsideB))if(surface.road()!=ours){
                 if(landingOnly){
-                    var group=ours.pieces().get(0).edge().interchange().group();
-                    if(!hostGroups.getOrDefault(surface.road(),Set.of()).contains(group))continue;
+                    var owner=ours.pieces().get(0).edge();
+                    if(owner.interchange()!=null){
+                        if(!hostGroups.getOrDefault(surface.road(),Set.of()).contains(owner.interchange().group()))continue;
+                    }else{
+                        // Two continuations share an apron. Their outer paint
+                        // should start at the exposed rail, not form an X.
+                        var own=owner.freeRamp();var peer=surface.road().pieces().get(0).edge().freeRamp();
+                        if(own==null||peer==null||own.alignmentId().equals(peer.alignmentId())
+                                ||!ContinuationMouth.at(own.startTerminal(),0,peer)&&!ContinuationMouth.at(own.endTerminal(),0,peer))continue;
+                    }
                 }
                 boolean owns=supplies(surface.road().pieces().get(0).edge(),ours.pieces().get(0).edge());
                 // At coincident outside edges exactly one alignment owns the rail.

@@ -232,7 +232,7 @@ final class RoadMesh implements MultiBufferSource, AutoCloseable {
          builder.pool = freeBuilders.get();
       }
 
-      boolean terrain = HAS_DH && this.recordLighting && terrain() && key == PavementMaterial.terrain;
+      boolean terrain = HAS_DH && this.recordLighting && terrain() && (key == PavementMaterial.terrain || key instanceof Mtr3Bed);
       builder.origin = this.origin;
       builder.markings = !markings && !terrain ? null : new GroundMarkingBuffer.Layout(terrain);
       builder.lightVertices = 0;
@@ -630,6 +630,28 @@ final class RoadMesh implements MultiBufferSource, AutoCloseable {
          RenderType type = RenderType.entityCutoutNoCull(texture);
          cutoutTextures.putIfAbsent(type, texture);
          return type;
+      }
+   }
+
+   // MTR 3 draws its rails as textured strips 0.065625 m above the
+   // surveyed path. The normal road slope bias grows with camera distance
+   // and can pull a railbed over those strips. Keep the existing vertices,
+   // material and lighting, with only a constant terrain depth bias.
+   static final class Mtr3Bed extends RenderType {
+      private static final Map<RenderType, Mtr3Bed> layers = new java.util.concurrent.ConcurrentHashMap<>();
+      static RenderType layer(RenderType base) {
+         return layers.computeIfAbsent(base, Mtr3Bed::new);
+      }
+
+      private Mtr3Bed(RenderType base) {
+         super("splineroads_mtr3_bed", base.format(), base.mode(), base.bufferSize(), base.affectsCrumbling(), false,
+            () -> {
+               base.setupRenderState();
+               RenderSystem.polygonOffset(0.0F, -1.0F);
+            }, () -> {
+               RenderSystem.polygonOffset(-1.0F, -8.0F);
+               base.clearRenderState();
+            });
       }
    }
 

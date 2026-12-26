@@ -1,6 +1,7 @@
 package com.sora.splineroads.editor;
 
 import com.sora.splineroads.graph.Point3;
+import com.sora.splineroads.graph.ForceBuild;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.*;
@@ -93,6 +94,7 @@ public final class StreetDecorStore extends SavedData {
         row.putUUID("Id",item.id);row.putUUID("Owner",item.owner);row.putString("Kind",item.kind.name());row.putInt("Rotation",item.rotation);
         if(item.kind==StreetDecor.Kind.SURFACE_BLOCK){row.putString("Block",item.material);row.putBoolean("Paid",item.paid);row.putDouble("SupportY",item.supportY);row.putString("Support",item.support);row.putBoolean("Manual",item.manual);}
         if(item.kind==StreetDecor.Kind.CUSTOM)row.putString("Model",item.modelId);
+        if(item.forced)row.putBoolean("Forced",true);
         if(item.gate!=null){
             row.putBoolean("Open",item.gate.open);row.putString("Mode",item.gate.mode.name());row.putString("Travel",item.gate.travel.name());
             if(!inventory)row.putLong("GateTick",item.gate.changedAt);
@@ -106,9 +108,9 @@ public final class StreetDecorStore extends SavedData {
                     row.getBoolean("Open"),row.contains("GateTick")?row.getLong("GateTick"):-1,row.contains("Mode")?BoomGate.Mode.valueOf(row.getString("Mode")):BoomGate.Mode.MANUAL,
                     row.contains("Travel")?BoomGate.Travel.valueOf(row.getString("Travel")):BoomGate.Travel.BOTH);
         if(row.getString("Kind").equals(StreetDecor.Kind.CUSTOM.name()))
-            return StreetDecor.custom(row.getUUID("Id"),row.getUUID("Owner"),GraphStorage.point(row),row.getInt("Rotation"),row.getString("Model"));
+            return StreetDecor.custom(row.getUUID("Id"),row.getUUID("Owner"),GraphStorage.point(row),row.getInt("Rotation"),row.getString("Model"),row.getBoolean("Forced"));
         if(row.getString("Kind").equals(StreetDecor.Kind.SURFACE_BLOCK.name()))
-            return StreetDecor.block(row.getUUID("Id"),row.getUUID("Owner"),GraphStorage.point(row),row.getInt("Rotation"),row.getString("Block"),row.getBoolean("Paid"),row.getDouble("SupportY"),row.getBoolean("Manual"),row.getString("Support"),row.contains("Snapshot")?DecorBlockSnapshot.read(row.getCompound("Snapshot")):null);
+            return StreetDecor.block(row.getUUID("Id"),row.getUUID("Owner"),GraphStorage.point(row),row.getInt("Rotation"),row.getString("Block"),row.getBoolean("Paid"),row.getDouble("SupportY"),row.getBoolean("Manual"),row.getString("Support"),row.contains("Snapshot")?DecorBlockSnapshot.read(row.getCompound("Snapshot")):null,row.getBoolean("Forced"));
         return new StreetDecor(row.getUUID("Id"),row.getUUID("Owner"),StreetDecor.Kind.valueOf(row.getString("Kind")),GraphStorage.point(row),row.getInt("Rotation"));
     }
     @Override public CompoundTag save(CompoundTag tag){
@@ -161,7 +163,7 @@ public final class StreetDecorStore extends SavedData {
             var foot=GraphStorage.point(request.getCompound("Foot"));int rotation=request.getInt("Rotation");
             if(kind==StreetDecor.Kind.CUSTOM){
                 String key=before==null?request.getString("Model"):before.modelId;
-                after=StreetDecor.custom(id,owner,foot,rotation,key);
+                after=StreetDecor.custom(id,owner,foot,rotation,key,ForceBuild.enabled());
                 if(after.model==null)throw new IllegalArgumentException("服务器缺少此版本的自定义设施");
             }else if(kind==StreetDecor.Kind.BOOM_GATE){
                 var mode=request.contains("GateMode")?BoomGate.Mode.valueOf(request.getString("GateMode")):
@@ -183,6 +185,7 @@ public final class StreetDecorStore extends SavedData {
         reply.putString("Text",removing?"已移除"+before.label():editing?"已调整"+after.label():"已放置"+after.label());
     }
     private void checkDuplicate(StreetDecor before,StreetDecor after){
+        if(ForceBuild.enabled())return;
         for(var id:chunks.getOrDefault(ChunkPos.asLong(chunk(after.foot.x()),chunk(after.foot.z())),Set.of())){
             var existing=get(id);
             if(existing!=before&&existing.kind==after.kind&&existing.modelId.equals(after.modelId)&&existing.foot.distance(after.foot)<.12)

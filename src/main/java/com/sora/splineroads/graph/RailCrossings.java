@@ -84,20 +84,44 @@ public final class RailCrossings {
                 double limit=road.edge().profile().bridge().maxGrade();
                 double transition=variation<1e-6?0:Math.max(4,Math.max(40*variation,limit>0?1.6*variation/limit:0));
                 transition=Math.min(transition,Math.min(128,Math.min(lo,path.length()-hi)));
-                if(variation>=1e-6&&transition<1e-6)throw new IllegalArgumentException("公铁道口覆盖道路端点，无法保持端点高程连接");
+                if(variation>=1e-6&&transition<1e-6){
+                    if(ForceBuild.enabled())continue;
+                    throw new IllegalArgumentException("公铁道口覆盖道路端点，无法保持端点高程连接");
+                }
                 if(result.stream().anyMatch(pair->Math.abs(pair.road().from()-lo)<.01))continue;
                 result.add(new Pair(new Window(rail.edge().id(),lo,hi,origin,gx,gz,transition),new Window(road.edge().id(),rlo,rhi,origin,gx,gz,0)));
             }
         }
         return List.copyOf(result);
     }
-    public static RoadRibbon shape(RoadRibbon path,RoadGraph.Edge edge){
+    private static NavigableSet<Double> ticks(RoadRibbon path,List<Window> windows,boolean railway){
         var ticks=new TreeSet<Double>();for(var st:path.stations())ticks.add(st.length());
-        boolean railway=!edge.rail().sources().isEmpty();
-        for(var c:edge.crossings()){
+        for(var c:windows){
             for(double d:new double[]{c.openingStart(),c.from(),c.to(),c.openingEnd()})if(d>0&&d<path.length())ticks.add(d);
             if(!railway&&c.approach()>0)for(double d=Math.max(0,c.from()-c.approach());d<c.to()+c.approach()&&d<path.length();d+=1)ticks.add(d);
         }
+        return ticks;
+    }
+    /** An incompatible forced overlap is kept as two independent surfaces.
+     * Decide before recording either half, without making saved geometry
+     * depend on the setting in force when a chunk is subsequently loaded. */
+    public static boolean compatible(RoadRibbon path,List<Window> existing,Window candidate){
+        var windows=new ArrayList<>(existing);windows.add(candidate);
+        for(double d:ticks(path,windows,false)){
+            double low=Double.POSITIVE_INFINITY,high=Double.NEGATIVE_INFINITY;
+            Point3 point=null;
+            for(var c:windows)if(c.weight(d)>.999999){
+                if(point==null)point=path.station(d).center();
+                double y=c.height(point);
+                low=Math.min(low,y);high=Math.max(high,y);
+                if(high-low>.02)return false;
+            }
+        }
+        return true;
+    }
+    public static RoadRibbon shape(RoadRibbon path,RoadGraph.Edge edge){
+        boolean railway=!edge.rail().sources().isEmpty();
+        var ticks=ticks(path,edge.crossings(),railway);
         var rows=new ArrayList<RoadRibbon.Station>();
         for(double d:ticks){
             var s=path.station(d);double weight=0,height=s.center().y(),bank=0;

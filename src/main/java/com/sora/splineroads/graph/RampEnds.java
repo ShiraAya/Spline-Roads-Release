@@ -53,7 +53,7 @@ public final class RampEnds {
         for(int step=0;step<=8;step++){
             double blend=step/8.;var chord=changed.position().mix(fixed.position(),1d/3);
             var updated=near.reshaped(first,last,start?out.mix(chord,blend):out,start?in:in.mix(chord,blend));
-            if(folds(updated))continue;
+            if(folds(updated)&&!ForceBuild.enabled())continue;
             var result=new ArrayList<>(pieces);result.set(index,updated);return List.copyOf(result);
         }
         throw new IllegalArgumentException("平移后匝道接头的路面发生自重叠，请调整接入位置");

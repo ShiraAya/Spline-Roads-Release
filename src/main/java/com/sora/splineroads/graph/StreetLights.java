@@ -27,17 +27,19 @@ public final class StreetLights {
         };
     }
     /** origin is the generated slot of a manually positioned lamp, never its current pivot. */
-    public record Site(Point3 foot,Point3 inward,int style,boolean bracket,Point3 origin){
+    public record Site(Point3 foot,Point3 inward,int style,boolean bracket,Point3 origin,boolean forced){
+        public Site(Point3 foot,Point3 inward,int style,boolean bracket,Point3 origin){this(foot,inward,style,bracket,origin,false);}
         public Site(Point3 foot,Point3 inward,int style,boolean bracket){this(foot,inward,style,bracket,null);}
         public Point3 anchor(){return origin==null?foot:origin;}
         public Site moved(Point3 shift,int rotation){
             var next=foot.add(shift);
             var pose=new FacilityTransform.Pose(next.sub(anchor()),rotation);
-            return new Site(next,FacilityTransform.rotateVector(inward,pose.rotation()),style,bracket,anchor());
+            return new Site(next,FacilityTransform.rotateVector(inward,pose.rotation()),style,bracket,anchor(),ForceBuild.enabled());
         }
         public Site(Point3 foot,Point3 inward,int style){this(foot,inward,style,style==4);}
         public Site(Point3 foot,Point3 inward){this(foot,inward,0);}
         public Site{
+            if(forced&&origin==null)throw new IllegalArgumentException("强制移动的路灯缺少原始位置");
             inward=new Point3(inward.x()==0?0:inward.x(),0,inward.z()==0?0:inward.z());
             if(Math.abs(Math.hypot(inward.x(),inward.z())-1)>.001)
                 throw new IllegalArgumentException("路灯方向无效");

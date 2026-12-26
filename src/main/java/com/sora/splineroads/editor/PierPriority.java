@@ -3,6 +3,7 @@ package com.sora.splineroads.editor;
 import com.sora.splineroads.graph.BridgePiers;
 import com.sora.splineroads.graph.CrossSection;
 import com.sora.splineroads.graph.DeckClipIndex;
+import com.sora.splineroads.graph.ForceBuild;
 import com.sora.splineroads.graph.Point3;
 import com.sora.splineroads.graph.RoadEnvelope;
 import com.sora.splineroads.graph.RoadFixtures;
@@ -29,6 +30,9 @@ final class PierPriority {
    static EditHistory.Change plan(
       LevelReader level, GraphStorage store, EditHistory.Change change, Map<Long, List<RoadEnvelope.Deck>> reserved, Function<BlockPos, BlockState> blocks
    ) {
+      // The caller opted into an overlap. Leave neighbouring roads' existing
+      // bearings and ownership intact instead of moving or deleting a pier.
+      if (ForceBuild.enabled()) return change;
       if (!change.after().isEmpty() && !store.spatial.empty()) {
          HashSet<UUID> replaced = new HashSet<>();
          HashSet<UUID> existing = new HashSet<>();

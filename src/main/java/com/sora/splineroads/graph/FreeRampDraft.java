@@ -8,8 +8,10 @@ public record FreeRampDraft(UUID alignmentId, TerminalSpec startTerminal, Termin
         List<RampWaypoint> waypoints, CrossSection profile, RoadGraph.Structure structure,
         double clearance, boolean autoElevation, boolean reverseFlow, List<SurfaceFrame> surfaceFrames) {
     /** Derived world-space surface gradients, measured along committed 3-D road distance. */
-    public record SurfaceFrame(double station,double gradientX,double gradientZ) {
-        public SurfaceFrame { if(!Double.isFinite(station)||!Double.isFinite(gradientX)||!Double.isFinite(gradientZ)||station<0)throw new IllegalArgumentException("匝道横坡样本无效"); }
+    public record SurfaceFrame(double station,double gradientX,double gradientZ,double jointReach) {
+        public SurfaceFrame(double station,double gradientX,double gradientZ){this(station,gradientX,gradientZ,0);}
+        SurfaceFrame withJoint(double reach){return new SurfaceFrame(station,gradientX,gradientZ,reach);}
+        public SurfaceFrame { if(!Double.isFinite(station)||!Double.isFinite(gradientX)||!Double.isFinite(gradientZ)||station<0||!Double.isFinite(jointReach)||jointReach<0)throw new IllegalArgumentException("匝道横坡样本无效"); }
     }
     public FreeRampDraft(UUID alignmentId,TerminalSpec startTerminal,TerminalSpec endTerminal,List<RampWaypoint> waypoints,CrossSection profile,RoadGraph.Structure structure,double clearance,boolean autoElevation,boolean reverseFlow){
         this(alignmentId,startTerminal,endTerminal,waypoints,profile,structure,clearance,autoElevation,reverseFlow,List.of());

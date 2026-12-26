@@ -48,7 +48,7 @@ final class FixtureEdits {
             if(current==null||!current.segment().equals(change.before().get(i)))throw new IllegalArgumentException("设施所在道路已变化");
             var edge=current.presented().edge().withGantries(store.spatial.guided(road).edge().gantries());
             if(!current.segment().edge().streetLights().equals(road.edge().streetLights())){
-                var visibleLights=road.edge().streetLights().stream().filter(l->StreetLights.supportedMedian(road,current.ribbon(),l)).toList();
+                var visibleLights=road.edge().streetLights().stream().filter(l->l.forced()||StreetLights.supportedMedian(road,current.ribbon(),l)).toList();
                 edge=edge.withStreetLights(visibleLights);
             }
             if(!road.edge().rail().sources().isEmpty())edge=edge.withRailFittings(road.edge().rail().fittings());
@@ -58,13 +58,26 @@ final class FixtureEdits {
         return List.copyOf(result);
     }
     static void validate(ServerPlayer player,GraphStorage store,EditHistory.Change change,List<SpatialRoads.Geometry> geometry){
+        validate(player,store,change,geometry,false);
+    }
+    static void validateHistory(ServerPlayer player,GraphStorage store,EditHistory.Change change,List<SpatialRoads.Geometry> geometry){
+        validate(player,store,change,geometry,true);
+    }
+    private static void validate(ServerPlayer player,GraphStorage store,EditHistory.Change change,List<SpatialRoads.Geometry> geometry,boolean history){
         for(var road:change.before())EditorServer.requireOwner(player,road);
         for(var next:geometry){
             var before=store.spatial.get(next.segment().edge().id());
             if(before==null||!change.before().contains(before.segment()))throw new IllegalArgumentException("设施所在道路已变化");
-            if(!before.segment().edge().streetLights().equals(next.segment().edge().streetLights()))
-                LampEdits.validate(player,before,next,change);
-            store.spatial.validateFixtures(before,next);
+            if(!before.segment().edge().streetLights().equals(next.segment().edge().streetLights())){
+                // Undoing an ordinary move may restore a forced pose. The saved
+                // target is authoritative only on the server's history path.
+                int slot=LampEdits.index(before.segment(),next.segment());
+                boolean restore=history&&slot>=0&&next.segment().edge().streetLights().get(slot).forced();
+                try(var scope=ForceBuild.scope(restore||ForceBuild.enabled())){
+                    LampEdits.validate(player,before,next,change);
+                    store.spatial.validateFixtures(before,next);
+                }
+            }else store.spatial.validateFixtures(before,next);
             var oldParts=new HashSet<>(before.fixtures());
             for(var part:next.fixtures())if(!oldParts.contains(part)){
                 for(var point:part.bottom())checkPlacement(player,point);

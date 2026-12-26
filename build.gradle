@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'com.sora.splineroads'
-version = '3.1.0'
+version = '3.1.1'
 base { archivesName = 'splineroads' }
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 tasks.withType(JavaCompile).configureEach {
@@ -25,11 +25,28 @@ repositories {
     }
 }
 
+// Different releases of MTR belong to the same Maven module. Resolve the
+// legacy API separately so dependency conflict resolution cannot drop it.
+configurations {
+    mtr3Api {
+        canBeConsumed = false
+        transitive = false
+    }
+}
+
 dependencies {
     minecraft 'net.minecraftforge:forge:1.20.1-47.4.20'
     compileOnly 'maven.modrinth:distanthorizonsapi:TuyyGndu'
+    if (project.hasProperty('vertexWriterCompileJar')) compileOnly files(project.property('vertexWriterCompileJar'))
+    else compileOnly 'maven.modrinth:rubidium:VKligEsm'
     if (project.hasProperty('mtrCompileJar')) compileOnly files(project.property('mtrCompileJar'))
     else compileOnly 'maven.modrinth:minecraft-transit-railway:R05lh1Ys'
+    // Separate compile-only jars. Forge resolves just the installed major at runtime.
+    if (project.hasProperty('mtr3CompileJar')) compileOnly files(project.property('mtr3CompileJar'))
+    else {
+        mtr3Api 'maven.modrinth:minecraft-transit-railway:YLvg95i9'
+        compileOnly files(configurations.mtr3Api)
+    }
 }
 
 tasks.named('jar', Jar) {
