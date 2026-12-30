@@ -1,43 +1,73 @@
-# Spline Roads 3.1.1 · Minecraft 1.21.1 Fabric Beta
+# Spline Roads 3.2.0 · Fabric 1.21.1
 
-道路网络与城市规划编辑器。创造模式下按默认键 `P` 打开编辑器，生存模式下同一快捷键打开贴面装饰工具。
+Spline Roads 是为 Minecraft 打造的道路与城市规划模组，提供道路、立交、街区、建筑、港口、停车场、地铁和高铁站等建造工具。
 
-## 下载安装包
+创造模式按 **P** 打开编辑器，悬停工具后按 **F1** 查看操作指南。支持简体中文、繁体中文、英语、日语和韩语。
 
-从 [GitHub Releases](https://github.com/ShiraAya/Spline-Roads-Release/releases) 选择与本分支匹配的 Beta JAR。不要把 GitHub 自动生成的 `Source code.zip` 放进 `mods`。
+- [GitHub Releases](https://github.com/ShiraAya/Spline-Roads-Release/releases)：下载与游戏版本和加载器匹配的安装包。
+- [更新记录 / Changelog](CHANGELOG.md)
 
-## 安装
+## 主要功能
 
-1. 为 Minecraft Java 1.21.1 建立独立实例，使用 Java 21、Fabric Loader 0.16.14 或更新版本，安装对应游戏版本的 Fabric API 0.116.1 或更新版本。
-2. 将 `splineroads-3.1.1-1.21.1-fabric-beta.jar` 放入 `mods`。客户端和服务端应使用相同的 SR 版本。请勿同时安装其他 MC 版本或加载器的 SR。
-3. 这是 Beta 移植版。请先备份存档及实例目录内的 `sr_roads`、`sr_buildings` 和 `sr_facilities`，建议使用新世界。尚未验证旧存档、跨加载器或跨 Minecraft 版本的迁移。
+### 道路与立交
 
-## 3.1.1 使用说明
+- 支持直线、三点圆弧、自由曲线，编辑道路横截面、标线、设施和道路纵坡。
+- 支持道路端点接续、节点与切线吸附、横截面继承和平滑纵坡。
+- 支持路口、环岛、信号灯、车道转向、自由匝道及自动立交；在匝道工具中按 **M** 切换俯视编辑。
+- 支持地面道路、高架、隧道及相应的地形边界处理。
 
-- **全局强制建造** 默认关闭。创造模式的单人世界所有者或有管理权限的玩家按 `P`，点工具栏 `›`，再点「强制建造·关」开启。再次点击即可关闭。切换会清除旧预览，请重新预览。设置随世界保存，对全部维度和玩家生效。
-- 开启后可以重叠施工和绕过部分净空、地形保护。施工可能覆盖现有方块或困住玩家，请先备份、离开施工区，完工后关闭。权限、世界边界、数据完整性与原生轨道端点唯一性仍受检查。
-- 双向隧道的中央墙默认关闭。在隧道结构设置中启用后，隔墙沿有顶板的双向车道分界布置。已有路段可选中后重新预览改建。这一版也修复了洞口墙脚缺块，调整了桥墩造型。
-- 自定义道路预设保存在实例目录 `sr_roads` 中，每个版本一个 `.srr` 文件。首次打开会尝试导入旧配置中的道路预设并保留原配置。
+### 城市规划
 
-## 可选集成
+- 使用矩形或多边形规划街区及内部道路，也可独立放置和编辑建筑。
+- 建筑库共 685 款，包含住宅、商业、办公、工业、公共建筑、学校、景点、游乐设施及道路服务设施。
+- 支持岸堤、港口及滨水步道规划，港区道路可接入既有路网。
+- 支持停车场、地铁站及高铁站建造。
 
-**Xaero 地图**。可分别安装 [Xaero 小地图](https://modrinth.com/mod/xaeros-minimap) 和 [Xaero 世界地图](https://modrinth.com/mod/xaeros-world-map) 对应 1.21.1 的 Fabric 版。道路以深灰表示地面、浅灰表示高架、土黄表示地下。相交位置取较高路面。颜色受地图的调色、阴影和洞穴模式影响。若身处道路下方看不到高架，请在露天或地表模式查看。地图图层不会向世界放置方块，已探索区域在重新采样后更新。
+### 道路设施与操作指南
 
-**Minecraft Transit Railway**。本分支使用 [MTR](https://modrinth.com/mod/minecraft-transit-railway) Fabric 4.1.0-beta.2 作为编译参考。此游戏版本可取得的 Fabric 发行包为 MTR 4.1 系列。未找到对应 3.x 发行包。原生铺轨、站间接轨和选轨需要可用的 MTR。没有可用接口时仍能单独建站，以原木标示轨道节点。已有原生轨道的工程需恢复兼容的 MTR。车厂和运营线路由玩家在 MTR 中创建。
+- **Michi 道标工坊**内置 118 个模板，支持编辑、预览、放置和导出道路标牌模型。
+- 道路横截面预设支持搜索、收藏、最近使用及自定义编辑。自定义预设存放在实例的 `sr_roads` 目录。
+- **F1 操作指南**覆盖 55 个流程、95 个演示分支。
 
-**其他模组**。可选用 Distant Horizons 的 API 接入和 Sodium 字形测量兼容。编译参考版本是 DH API 7.3.0、Sodium 0.8.15。Forge 专属的第三方车辆、光影或渲染补丁不适用于本 Fabric 包。
+## 安装与升级（Fabric 1.21.1）
 
-## 已知功能差异
+- Minecraft Java 版 1.21.1
+- Java 21
+- Fabric Loader 0.16.14 及以上
+- Fabric API 0.116.1 及以上（与游戏版本匹配）
 
-Forge 的 Distant Horizons 旧式路面采样和光影下的远景路面专用接入尚未移植。
+下载 `splineroads-fabric-1.21.1-3.2.0.jar`，放入实例的 `mods` 文件夹。每个实例只保留一个 SR 版本，客户端和服务端须使用相同版本。升级前请备份世界、`sr_buildings`、`sr_roads` 和配置。
 
-## 构建
+## 操作说明
 
-安装 JDK 21，使用仓库内的 Gradle 8.8 Wrapper。Linux 和 macOS 运行 `./gradlew clean build`，Windows 运行 `gradlew.bat clean build`。成品位于 `build/libs/splineroads-3.1.1-1.21.1-fabric-beta.jar`。
+- **续画**：在绘制工具中从普通道路或高速公路开放端点起笔，可继承既有横截面。反向续画时对应调整方向和两侧配置；也可关闭继承、自选预设或编辑横截面。
+- **纵坡**：在绘制设置中选择「纵坡 · 平滑」，使高差变化更平顺。
+- **强制拆除**：进入「选择」→「强制拆除」，检查预览范围和保留数量，再按提示确认；按 **Esc** 取消。支持撤销和重做。该操作保留可识别的外部改动、方块实体和容器；涉及重建相邻道路的复杂结构仍需使用常规拆除流程。无法识别与原方块状态完全相同的替换。
+- **强制建造**：在编辑器顶部工具栏切换。默认关闭；开启后可放行重叠、净空及部分地形冲突，可能覆盖已有方块。施工前请备份存档并核对预览。
+- **隧道中央墙**：在「结构」→「隧道」选择「双向中央墙」，可为有顶板的双向公路设置实体隔墙。
 
-首次构建联网下载 Fabric Loom 1.7.4、Minecraft 官方映射、Fabric Loader、Fabric API 和编译用依赖。也可为编译依赖指定本地路径 `-PmtrCompileJar=/path/to/mtr4.jar`、`-PdhApiJar=/path/to/dh-api.jar` 和 `-PsodiumCompileJar=/path/to/sodium.jar`。各可选 API 单独解析并映射，仅供编译，不随 SR 分发。
+## 可选模组兼容
 
-本分支在 [Fabric 1.21.1 3.1.0 源码](https://github.com/ShiraAya/Spline-Roads-Release/commit/eeef5988b63bc252e357a8ff9a3f47ce0e2b8fda) 上移植功能修复。原始源码包含从本项目旧类文件恢复的部分实现。Fabric 保留独立的注册、事件、网络及 Mixin 接入，完整构建不依赖旧 SR 安装包。
+| 模组 | 支持内容 |
+| --- | --- |
+| Minecraft Transit Railway | 使用 Fabric 1.21.1 的 MTR 4.1.0-beta.2，支持原生车站、站台与接轨。车厂和运营线路由玩家在 MTR 设置。 |
+| Xaero’s Minimap / World Map | 地图道路采样，支持地面、高架及地下道路。 |
+| Distant Horizons | 可选远景道路显示，已适配 DH 3.3.3。 |
+| Iris / Sodium | 适配 Iris 1.8.14-beta.1 的地形着色器接口与 Sodium 0.8.15 的路牌渲染。 |
+
+不安装 MTR 也可以独立建造车站，通过原木标记轨道节点。上述集成需要安装对应 Fabric 游戏版本的第三方模组。
+
+## 从源码构建（Fabric 1.21.1）
+
+使用完整 JDK 21，在 Fabric 工程根目录执行：
+
+```sh
+./gradlew clean build
+```
+
+Windows 使用 `gradlew.bat clean build`。工程使用 Gradle Wrapper 8.8 与 Fabric Loom 1.7.4。首次构建需要下载所需依赖。MTR、Sodium 和 Distant Horizons API 仅作为可选集成的编译依赖；已有对应依赖时可通过 `-PmtrCompileJar=路径`、`-PsodiumCompileJar=路径`、`-PdhApiJar=路径` 指定。
+
+安装包构建输出：`build/libs/splineroads-fabric-1.21.1-3.2.0.jar`。
 
 ## License
 
